@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -55,6 +55,21 @@ if (args[0] === 'connect') {
   }, delay)
 }`
 
+// Herdr as `herdr-app` shows it. behaviour.json: { spaces, ls, do, delay, stdout, noWindow }: the exit codes of
+// `ls` and `do`, the time `do` takes, what `ls` prints instead, and no window until `open` was called.
+const APP = `
+const fs = require('node:fs')
+const file = name => process.env.HOME + '/' + name
+const args = process.argv.slice(2)
+const opened = fs.existsSync(file('log')) && fs.readFileSync(file('log'), 'utf8').includes('["open"]')
+fs.appendFileSync(file('log'), JSON.stringify([process.env.HC_TERMINAL_ID ? 'herdr-app with HC_TERMINAL_ID' : 'herdr-app', ...args]) + '\\n')
+const { spaces = [], ls = 0, do: done = 0, delay = 0, stdout, noWindow } = JSON.parse(fs.readFileSync(file('behaviour.json'), 'utf8'))
+const exit = noWindow && !opened ? 2 : args[0] === 'ls' ? ls : done
+setTimeout(() => {
+  if (!exit) process.stdout.write(args[0] === 'ls' ? stdout ?? JSON.stringify({ spaces }) : '{}')
+  process.exitCode = exit
+}, args[0] === 'do' ? delay : 0)`
+
 const session = (name, state = 'idle', age = 0, extra) => ({
   address: `addr-${name}`, state: 'live', status: { state }, status_ms: 1_000_000 - age, created_ms: age, turn: 1,
   labels: { where: `${name} / 1` }, cwd: `/home/me/${name}`, ...extra,
@@ -72,14 +87,15 @@ async function until(check, what, ms = 5000) {
   }
 }
 
-async function deck(t, terminals, { texts = TEXTS } = {}) {
-  const home = mkdtempSync(join(tmpdir(), 'deck-'))
+async function deck(t, terminals, { texts = TEXTS, type = 1 } = {}) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'deck-')))
   const bin = join(home, '.local/bin')
   mkdirSync(bin, { recursive: true })
   symlinkSync(process.execPath, join(bin, 'node')) // a shebang cannot hold a path with spaces
   writeFileSync(join(bin, 'hc'), `#!${bin}/node\n${HC}`)
   writeFileSync(join(bin, 'open'), '#!/bin/sh\necho \'["open"]\' >> "$HOME/log"\n') // never the real app
-  for (const name of ['hc', 'open']) chmodSync(join(bin, name), 0o755)
+  writeFileSync(join(bin, 'herdr-app'), `#!${bin}/node\n${APP}`) // never the real one either
+  for (const name of ['hc', 'open', 'herdr-app']) chmodSync(join(bin, name), 0o755)
   const put = (name, value) => {
     writeFileSync(join(home, `${name}.tmp`), JSON.stringify(value))
     renameSync(join(home, `${name}.tmp`), join(home, name))
@@ -98,7 +114,7 @@ async function deck(t, terminals, { texts = TEXTS } = {}) {
     socket.write(Buffer.concat([Buffer.from([0x81, 126, body.length >> 8, body.length & 255]), body]))
   }
   const where = (column, row) => ({ coordinates: { column, row }, settings: stored })
-  const own = [['team', 't', 0], ['sessions', 's', 1]]
+  const own = [['team', 't', 0], ['sessions', 's', 1], ['start', 'n', 2]]
   const page = PAGE.map(slot => ['page', `p${slot}`, slot])
   const show = (list, event) => {
     for (const [name, context, slot] of list) {
@@ -145,7 +161,7 @@ async function deck(t, terminals, { texts = TEXTS } = {}) {
     })
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  const info = JSON.stringify({ devices: [{ id: 'D', type: 1 }] })
+  const info = JSON.stringify({ devices: [{ id: 'D', type }] })
   const plugin = spawn(process.execPath,
     [PLUGIN, '-port', server.address().port, '-pluginUUID', 'U1', '-registerEvent', 'registerPlugin', '-info', info],
     { stdio: ['ignore', 'ignore', 'pipe'], env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, HC_TERMINAL_ID: 't9' } }) // the app was started from a terminal
@@ -162,6 +178,29 @@ async function deck(t, terminals, { texts = TEXTS } = {}) {
   const dump = () => `${[...images.keys()].sort().map(context => `${context}=${words(context)}`).join(', ')}\n${errors}`
   const self = {
     put, switches, settings, words,
+    image: context => images.get(context),
+    errors: () => errors,
+    // The calls of `herdr-app`, and those of them that start something.
+    app: () => self.log().filter(([command]) => command.startsWith('herdr-app')),
+    starts: () => self.app().filter(([, command]) => command === 'do'),
+    // A repository in the home folder that Claude Code has worked in, `age` minutes ago.
+    project: (name, age) => {
+      const folder = join(home, 'code', name)
+      const store = join(home, '.claude/projects', `-code-${name}`)
+      mkdirSync(join(folder, '.git'), { recursive: true })
+      mkdirSync(store, { recursive: true })
+      writeFileSync(join(store, 'a.jsonl'), `${JSON.stringify({ cwd: folder })}\n`)
+      const when = new Date(Date.now() - age * 60_000)
+      utimesSync(join(store, 'a.jsonl'), when, when)
+      return folder
+    },
+    // From the own deck to the list of projects.
+    projects: async first => {
+      await self.sees('n', /Neue Session/)
+      await self.press('n')
+      await self.sees('p0', first)
+      await self.sees('p5', /Zurück/)
+    },
     log: () => existsSync(join(home, 'log')) ? readFileSync(join(home, 'log'), 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [],
     sees: (context, pattern, ms) => until(() => pattern.test(words(context)), () => `${context} to show ${pattern}; ${dump()}`, ms),
     // The current page as the squares below an arrow show it, for example "2/3".
@@ -175,8 +214,7 @@ async function deck(t, terminals, { texts = TEXTS } = {}) {
     home: () => until(() => !onPage && images.has('s'), () => `the own deck; ${dump()}`),
     // Presses at once. `press` first lets the plugin's settle time of 400 ms pass.
     tap: context => {
-      const name = { t: 'team', s: 'sessions' }[context] ?? 'page'
-      const slot = name === 'page' ? Number(context[1]) : name === 'team' ? 0 : 1
+      const [name, , slot] = own.find(([, each]) => each === context) ?? ['page', context, Number(context[1])]
       send({ event: 'keyDown', action: `${UUID}.${name}`, context, device: 'D', payload: where(slot % 3, Math.floor(slot / 3)) })
     },
     press: async context => {
@@ -488,5 +526,209 @@ describe('flows', { concurrency: true }, () => {
     await d.logged(1)
     assert.deepEqual(d.log(), [['open']])
     assert.deepEqual(d.switches, [])
+  })
+  // What a start was told: the command and the JSON, which is one argument.
+  const told = ([command, verb, what, json, ...rest]) => {
+    assert.deepEqual(rest, [])
+    return [command, verb, what, JSON.parse(json)]
+  }
+  const start = (what, params) => ['herdr-app', 'do', what, { ...params, argv: ['claude'] }]
+
+  test('opens the list of projects and starts Claude Code in a new space', async t => {
+    const d = await deck(t, [])
+    d.project('shop', 1)
+    const blog = d.project('blog', 2)
+    await d.sees('n', /Neue Session/)
+    const first = d.image('n')
+    await until(() => d.image('n') !== first, 'the start key to move')
+    await d.projects(/^S shop$/)
+    await d.sees('p1', /^B blog$/)
+    assert.deepEqual(d.switches, ['answers'])
+    assert.deepEqual(d.log(), [])
+    await d.press('p1')
+    await d.sees('p1', /läuft/)
+    await d.home()
+    await d.logged(3)
+    const [ls, run, open] = d.log()
+    assert.deepEqual(ls, ['herdr-app', 'ls'])
+    assert.deepEqual(told(run), start('space.new', { name: 'blog', folder: blog }))
+    assert.deepEqual(open, ['open'])
+    assert.equal(d.log().length, 3)
+    assert.deepEqual(d.switches, ['answers', 'own'])
+  })
+
+  test('opens a tab in the space of the project on this computer, not in one on another machine', async t => {
+    const d = await deck(t, [])
+    const shop = d.project('shop', 1)
+    const docs = d.project('docs', 2)
+    const blog = d.project('blog', 3)
+    d.put('behaviour.json', { spaces: [
+      { id: 'w0', name: 'shop 2', machine: '' }, { id: 'w1', name: 'shop' },
+      { id: 'w2', name: 'docs', machine: '' }, { id: 'w3', name: 'blog', machine: 'server' },
+    ] })
+    for (const key of ['p0', 'p1', 'p2']) {
+      await d.projects(/shop/)
+      await d.press(key)
+      await d.sees(key, /läuft/)
+      await d.home()
+    }
+    assert.deepEqual(d.starts().map(told), [
+      start('tab.new', { space: 'w1', folder: shop }),
+      start('tab.new', { space: 'w2', folder: docs }),
+      start('space.new', { name: 'blog', folder: blog }),
+    ])
+  })
+
+  test('turns the pages of seven projects and goes back', async t => {
+    const d = await deck(t, [])
+    const names = ['shop', 'blog', 'docs', 'wiki', 'mail', 'play', 'tool']
+    names.forEach((name, i) => d.project(name, i + 1))
+    await d.projects(/shop/)
+    await d.sees('p2', /docs/)
+    await d.at('1/3')
+    d.tap('p4')
+    await d.sees('p0', /wiki/)
+    await d.sees('p2', /play/)
+    d.tap('p4')
+    await d.sees('p0', /tool/)
+    await d.empty('p1')
+    d.tap('p4')
+    await d.sees('p0', /shop/)
+    d.tap('p3')
+    await d.sees('p0', /tool/)
+    await d.at('3/3')
+    d.tap('p5')
+    await d.home()
+    assert.deepEqual(d.switches, ['answers', 'own'])
+    assert.deepEqual(d.log(), [])
+  })
+
+  test('ignores a press on a project that was meant for the keys before', async t => {
+    const d = await deck(t, [])
+    ;['shop', 'blog', 'docs', 'wiki', 'mail', 'play'].forEach((name, i) => d.project(name, i + 1))
+    await d.projects(/shop/)
+    d.tap('p0') // too soon after the list appeared
+    await sleep(300)
+    assert.deepEqual(d.log(), [])
+    d.tap('p4') // arrows are not delayed
+    await d.sees('p0', /wiki/)
+    d.tap('p0') // too soon after the page was turned
+    await sleep(300)
+    assert.deepEqual(d.log(), [])
+    assert.match(d.words('p0'), /wiki/)
+    await d.press('p0')
+    await until(() => d.starts().length, 'a start')
+  })
+
+  test('opens Herdr when it has no window, then starts exactly once', async t => {
+    const d = await deck(t, [])
+    const shop = d.project('shop', 1)
+    d.put('behaviour.json', { noWindow: true })
+    await d.projects(/shop/)
+    await d.press('p0')
+    await d.sees('p0', /läuft/)
+    await d.home()
+    await until(() => d.log().filter(([command]) => command === 'open').length === 2, () => `two calls of open, got ${JSON.stringify(d.log())}`)
+    assert.deepEqual(d.log().slice(0, 3), [['herdr-app', 'ls'], ['open'], ['herdr-app', 'ls']])
+    assert.deepEqual(d.starts().map(told), [start('space.new', { name: 'shop', folder: shop })])
+  })
+
+  test('says when a start fails, does not repeat it and takes the next one', async t => {
+    const d = await deck(t, [])
+    d.project('shop', 1)
+    d.put('behaviour.json', { do: 2 }) // even "no window" is not a reason to start twice
+    await d.projects(/shop/)
+    await d.press('p0')
+    await d.sees('p0', /nicht gestartet/)
+    await d.sees('p0', /^S shop$/)
+    assert.equal(d.starts().length, 1)
+    assert.ok(d.errors(), 'the reason on stderr')
+    assert.deepEqual(d.switches, ['answers'])
+    assert.deepEqual(d.log().filter(([command]) => command === 'open'), [])
+    d.put('behaviour.json', {})
+    await d.press('p0')
+    await d.sees('p0', /läuft/)
+    await d.home()
+    assert.equal(d.starts().length, 2)
+  })
+
+  test('starts nothing when Herdr cannot list its spaces', async t => {
+    const d = await deck(t, [])
+    d.project('shop', 1)
+    await d.projects(/shop/)
+    for (const behaviour of [{ ls: 1 }, { stdout: 'not json' }]) {
+      d.put('behaviour.json', behaviour)
+      await d.press('p0')
+      await d.sees('p0', /nicht gestartet/)
+      await d.sees('p0', /^S shop$/)
+    }
+    assert.deepEqual(d.log(), Array(2).fill(['herdr-app', 'ls']))
+    assert.deepEqual(d.switches, ['answers'])
+  })
+
+  test('takes one start at a time, also after the list is opened again', async t => {
+    const d = await deck(t, [])
+    d.project('shop', 1)
+    d.project('blog', 2)
+    d.put('behaviour.json', { delay: 4000 })
+    await d.projects(/shop/)
+    await d.press('p0')
+    await d.sees('p0', /startet …/)
+    await d.press('p0')
+    await d.press('p1')
+    await sleep(200)
+    assert.match(d.words('p1'), /^B blog$/)
+    d.tap('p5')
+    await d.home()
+    await d.projects(/startet …/)
+    await d.press('p1')
+    await d.sees('p0', /^S shop$/) // the start has ended
+    await sleep(1500)
+    assert.equal(d.starts().length, 1)
+    assert.deepEqual(d.switches, ['answers', 'own', 'answers']) // and left the new list open
+  })
+
+  test('leaves the deck alone when a start ends after going back', async t => {
+    const d = await deck(t, [session('wiki')])
+    d.project('shop', 1)
+    d.put('behaviour.json', { delay: 2000 })
+    await d.projects(/shop/)
+    await d.press('p0')
+    await d.sees('p0', /startet …/)
+    d.tap('p5')
+    await d.home()
+    await d.list(/wiki/) // another page is open when the start ends
+    await sleep(3500)
+    assert.equal(d.starts().length, 1)
+    assert.match(d.words('p0'), /^wiki$/)
+    assert.deepEqual(d.switches, ['answers', 'own', 'answers'])
+  })
+
+  test('keeps the list of projects open whatever Herdr and its sessions do', async t => {
+    const d = await deck(t, [session('wiki')])
+    d.project('shop', 1)
+    await d.projects(/shop/)
+    for (const state of [{ terminals: [], down: true }, { terminals: [asking('wiki', 1, 'Small')] }, { terminals: [] }]) {
+      d.put('terminals.json', state)
+      await sleep(1300) // one look at Herdr
+      assert.match(d.words('p0'), /^S shop$/)
+      assert.deepEqual(d.switches, ['answers'])
+    }
+    await d.press('p0')
+    await d.home()
+    assert.equal(d.starts().length, 1)
+  })
+
+  test('opens Herdr instead of a list without projects, and on other devices', async t => {
+    for (const type of [1, 0]) {
+      const d = await deck(t, [], { type })
+      if (type !== 1) d.project('shop', 1)
+      await d.sees('n', /Neue Session/)
+      await d.press('n')
+      await d.logged(1)
+      await sleep(300)
+      assert.deepEqual(d.log(), [['open']])
+      assert.deepEqual(d.switches, [])
+    }
   })
 })

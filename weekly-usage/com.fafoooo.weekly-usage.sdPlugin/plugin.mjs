@@ -1,6 +1,6 @@
 // Stream Deck entry file.
 // Usage key: snapshot file written by the claude-hud status line, and `codex app-server`.
-// Sessions and Team share a page for the terminals of Herdr.
+// Sessions, Team and Neue Session share the bundled profile.
 import { execFile, spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -8,13 +8,16 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual, promisify } from 'node:util'
 import { herdr } from './herdr.mjs'
+import { recentProjects } from './projects.mjs'
 import { justFinished, overview, pageImage, readMenu, sessionsImage } from './sessions.mjs'
-import { listImage, listPage, readTexts, roster, teamImage, TEXTS, textsImage, textsPage } from './team.mjs'
+import { projectsImage, startImage } from './start.mjs'
+import { listImage, listPage, pageOf, readTexts, roster, teamImage, TEXTS, textsImage, textsPage } from './team.mjs'
 import { claudeReading, codexReading, keyImage, newest } from './usage.mjs'
 
 const USAGE = 'com.fafoooo.weekly-usage.key'
 const SESSIONS = 'com.fafoooo.weekly-usage.sessions'
 const TEAM = 'com.fafoooo.weekly-usage.team'
+const START = 'com.fafoooo.weekly-usage.start'
 const PAGE = 'com.fafoooo.weekly-usage.page'
 const MINI = 1 // device type the bundled answer page is made for
 
@@ -69,6 +72,7 @@ socket.onmessage = ({ data }) => {
   } else {
     if (event === 'keyDown' && action === SESSIONS) openPage(device)
     if (event === 'keyDown' && action === TEAM) openTeam(context, device, payload.settings?.texts)
+    if (event === 'keyDown' && action === START) openProjects(context, device)
     if (event === 'keyDown' && action === PAGE) pressPage(keys.get(context)?.slot, device)
     drawSessions()
     refreshSessions()
@@ -102,6 +106,7 @@ const worn = new Map()
 const sending = new Map() // address -> the send under way, also after its page is left
 let ask = null // The question selected by the Sessions key.
 let page = { kind: 'answer' }
+let starting = null
 let frame = 0
 let looking
 let answering = false
@@ -118,9 +123,15 @@ function drawSessionKey() {
 }
 
 function drawPages() {
-  if (view === undefined) return
   const step = Math.floor(frame / 2)
-  draw(TEAM, () => teamImage(crew, step))
+  draw(START, () => startImage(step))
+  if (view !== undefined) draw(TEAM, () => teamImage(crew, step))
+  if (page.kind === 'projects') {
+    const contents = pageOf(page.list.projects, page.list.index)
+    draw(PAGE, slot => projectsImage(slot, contents, starting, step))
+    return
+  }
+  if (view === undefined) return
   if (page.kind === 'list') {
     const contents = listPage(crew, page.list.index)
     const places = contents.items.map(({ address }) => address).join()
@@ -152,7 +163,7 @@ async function pollSessions() {
   } catch (error) {
     console.error('Herdr:', error.message)
     view = crew = ask = null
-    if (page.list) closePage(page.list.device)
+    if (page.list && page.kind !== 'projects') closePage(page.list.device)
   }
   drawSessions()
   if (!view || ask || page.list) return
@@ -206,6 +217,17 @@ async function openTeam(context, device, texts) {
   switchTo(device, { profile: 'answers' })
 }
 
+async function openProjects(context, device) {
+  if (devices.get(device) !== MINI) return openHerdr()
+  const projects = await recentProjects(homedir())
+  if (!keys.has(context)) return
+  if (!projects.length) return openHerdr()
+  const active = projects.findIndex(project => project.folder === starting?.project.folder)
+  const index = Math.floor(Math.max(0, active) / 3)
+  page = { kind: 'projects', list: { device, projects, index }, since: Date.now() }
+  switchTo(device, { profile: 'answers' })
+}
+
 function closePage(device) {
   if (page.list?.device === device) page = { kind: 'answer' }
   // The old contexts are still registered until Stream Deck reports the profile change.
@@ -222,9 +244,10 @@ const openHerdr = () => spawn('open', ['-b', 'dev.herdr.app'], { stdio: 'ignore'
 
 function pressPage(slot, device) {
   if (slot === 5) {
-    if (page.list && page.kind !== 'list') return showList(page.list, page.list.index)
+    if (page.list && page.kind !== 'list' && page.kind !== 'projects') return showList(page.list, page.list.index)
     return closePage(device)
   }
+  if (page.kind === 'projects') return pressProject(slot)
   if (page.kind === 'list') return pressList(slot)
   if (page.kind === 'texts') return pressTexts(slot)
   if (page.list && settling(page)) return
@@ -239,6 +262,61 @@ const settling = ({ since }) => Date.now() - since <= SETTLE_MS
 const memberOf = ({ address }) => crew.find(member => member.address === address)
 const showList = (list, index = 0) => { page = { kind: 'list', list: { ...list, index }, since: Date.now() } }
 const arrow = (slot, pages) => pages > 1 && (slot === 3 || slot === 4)
+
+function pressProject(slot) {
+  const { list } = page
+  const { items, page: index, pages } = pageOf(list.projects, list.index)
+  if (arrow(slot, pages)) {
+    list.index = index + (slot === 3 ? -1 : 1)
+    page.since = Date.now()
+    return
+  }
+  const project = items[slot]
+  if (project && !starting && !settling(page)) startProject(page, project)
+}
+
+const herdrApp = args => run('herdr-app', args, { env, timeout: 20_000 })
+
+async function listSpaces() {
+  let end
+  while (true) {
+    try {
+      const { stdout } = await herdrApp(['ls'])
+      return JSON.parse(stdout).spaces
+    } catch (error) {
+      if (error.code !== 2) throw error
+      if (end === undefined) {
+        openHerdr()
+        end = Date.now() + 15_000
+      }
+      await sleep(500)
+      if (Date.now() >= end) throw error
+    }
+  }
+}
+
+async function startProject(current, project) {
+  starting = { project, state: 'busy' }
+  let ok = false
+  try {
+    const { name, folder } = project
+    const spaces = await listSpaces()
+    const space = spaces.find(space => !space.machine && space.name === name)
+    const target = space ? { space: space.id } : { name }
+    await herdrApp(['do', space ? 'tab.new' : 'space.new', JSON.stringify({ ...target, folder, argv: ['claude'] })])
+    openHerdr()
+    ok = true
+  } catch (error) {
+    console.error('Start:', error)
+  }
+  starting.state = ok ? 'ok' : 'failed'
+  if (page === current) drawPages()
+  await sleep(ok ? 1000 : 2000)
+  starting = null
+  if (page !== current) return
+  if (ok) closePage(current.list.device)
+  else drawPages()
+}
 
 function pressList(slot) {
   const { list } = page
