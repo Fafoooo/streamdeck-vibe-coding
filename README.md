@@ -4,11 +4,13 @@ Elgato Stream Deck plugins for working with AI coding agents. Plain Node modules
 
 | Plugin | What it does |
 |---|---|
-| [`weekly-usage`](weekly-usage/) | **Weekly usage:** one key with the weekly usage of Claude (top) and Codex (below)<br>**Sessions:** one key with the state of all running sessions; answers their questions from the deck<br>**Team:** all open sessions, each with its own creature; sends ready-made texts into any of them |
+| [`weekly-usage`](weekly-usage/) | **Weekly usage:** one key with the weekly usage of Claude (top) and Codex (below)<br>**Sessions:** one key with the state of all running sessions; answers their questions from the deck<br>**Team:** all open sessions, each with its own creature; sends ready-made texts into any of them<br>**Neue Session:** starts Claude Code in one of your recent projects |
 
 ![Top: the Sessions key: a question, a login, finished, working and at rest. Below: the answer page for a question and for a multiple choice](weekly-usage/sessions.png)
 
 ![The Team key, its list of sessions and the texts for one of them](weekly-usage/team.png)
+
+![The key Neue Session, its list of projects and a project that is starting](weekly-usage/start.png)
 
 > [!NOTE]
 > **This is vibe-coded.** AI coding agents wrote the code from my descriptions. It is made for my own desk and used on one setup: a Mac with a Stream Deck Mini. Questions from Codex and the states for a login or an error are so far only tested with sample data. The Sessions and Team keys type into your agents, approvals and “push and merge” included, so have a look at the code before you rely on it.
@@ -18,19 +20,19 @@ Elgato Stream Deck plugins for working with AI coding agents. Plain Node modules
 | You need | For | Notes |
 |---|---|---|
 | Mac with macOS 13 or later | everything | |
-| Stream Deck with app 7.1 or later | everything | the pages for answers and sessions need a Stream Deck Mini (6 keys); the keys themselves should work on other models too |
+| Stream Deck with app 7.1 or later | everything | the pages for answers, sessions and projects need a Stream Deck Mini (6 keys); the keys themselves should work on other models too |
 | Node.js 20.5.1 or later | installing | only for Elgato's CLI, the plugin itself runs on the Node.js of the Stream Deck app |
-| [Herdr](https://herdr.dev) with its `hc` command | Sessions and Team key | the terminal your agents run in, see below |
+| [Herdr](https://herdr.dev) with its commands `hc` and `herdr-app` | Sessions, Team and Neue Session key | the terminal your agents run in, see below |
 | [Claude Code](https://code.claude.com) and/or [Codex CLI](https://github.com/openai/codex) | all keys | signed in; one of the two is enough |
 | [claude-hud](https://github.com/jarrodwatts/claude-hud) | Claude's bar on the usage key | status line plugin for Claude Code; install it as its README says, then see [Weekly usage](#weekly-usage) |
 
-`hc` and `codex` must be in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, because the Stream Deck app does not know the `PATH` of your shell. With a Node version manager, link `codex` into one of them.
+`hc`, `herdr-app` and `codex` must be in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, because the Stream Deck app does not know the `PATH` of your shell. With a Node version manager, link `codex` into one of them.
 
 ### The terminal
 
 The Sessions and Team keys only see agents that run in Herdr. Herdr is a terminal app whose sessions live in a small background server (`herdr-core`), so other programs can list them, read their screen and press keys in them. Agents in Terminal, iTerm or an editor do not show up.
 
-1. Install the [Herdr app](https://herdr.dev). Its installer also puts `hc` into `~/.local/bin`.
+1. Install the [Herdr app](https://herdr.dev). Its installer also puts `hc` and `herdr-app` into `~/.local/bin`.
 2. Open a terminal in Herdr and start `claude` or `codex` there as usual, or run `hc run --bg claude` in any other terminal.
 3. `hc ls` lists the session. If it does, the deck sees it too.
 
@@ -40,6 +42,7 @@ The Sessions and Team keys only see agents that run in Herdr. Herdr is a termina
 Claude Code / Codex ── run in ──> Herdr (herdr-core)
                                      │  hc connect: list, read the screen, press keys
                                      │  hc send, hc interrupt: texts and “Stopp” of the Team key
+                                     │  herdr-app: a new session in a project
                                      v
 claude-hud ── usage.json ──────> plugin (Node.js) <── codex app-server: weekly limit
                                      │  local WebSocket
@@ -128,6 +131,16 @@ Weiter | mach weiter, wo du aufgehört hast
 ```
 
 Left of the `|` is what the key shows, right of it what the session gets. A `!` in front asks for a second press within three seconds. Changes count from the next press on the Team key. Clear the field to get the default texts back; they show up in it when the key next appears on the deck.
+
+## Neue Session
+
+Starts Claude Code in one of your projects (Stream Deck Mini only; on other devices the key opens Herdr).
+
+- **List:** the projects you last used Claude Code in, up to twelve, the newest first. They come from the transcripts in `~/.claude/projects`, of which the plugin only reads the folder. A subfolder or a worktree counts for its repository. Hidden folders and those outside of your home folder are left out.
+- **Pages** work as in the Team list: up to five projects fit on one, with more the lower row turns the page. “Zurück” leads back to your keys.
+- **Press a project** to start `claude` there. If Herdr has a space with the name of the project, the session gets a new tab in it, otherwise a new space. Then Herdr comes to the front. If it has no window yet, the plugin opens it first.
+
+“nicht gestartet” means that Herdr did not confirm the start. The plugin does not try again by itself, so that you never get two sessions; look into Herdr before you press again.
 
 ## Development
 
