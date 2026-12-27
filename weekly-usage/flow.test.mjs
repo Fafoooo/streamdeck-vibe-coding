@@ -119,6 +119,7 @@ const [flag, language, script, ...texts] = process.argv.slice(2)
 const known = flag === '-l' && language === 'JavaScript' && script.endsWith('/paste.js') && fs.existsSync(script)
 fs.appendFileSync(file('log'), JSON.stringify([known ? 'paste' : 'osascript', ...texts]) + '\\n')
 const { exit = 0, delay = 0 } = JSON.parse(fs.readFileSync(file('behaviour.json'), 'utf8')).paste ?? {}
+if (exit) console.error('no permission')
 setTimeout(() => { process.exitCode = exit }, delay)`
 
 const session = (name, state = 'idle', age = 0, extra) => ({
@@ -861,6 +862,7 @@ describe('flows', { concurrency: true }, () => {
     await d.sees('p0', /fügt ein/)
     d.tap('p0')
     d.tap('p1')
+    d.tap('p4') // the page stays, so that the outcome can be seen
     await d.sees('p0', /✓ eingefügt/)
     await d.home()
     assert.deepEqual(d.log(), [['paste', '-n mach "eins" | $HOME']])
@@ -893,7 +895,8 @@ describe('flows', { concurrency: true }, () => {
     await d.press('p0')
     await d.sees('p0', /nicht eingefügt/)
     await d.sees('p0', /^Eins$/)
-    assert.match(d.errors(), /Paste:/)
+    assert.match(d.errors(), /Paste: no permission/)
+    assert.doesNotMatch(d.errors(), /mach/) // no prompts in the log
     d.put('behaviour.json', {})
     await d.press('p1')
     await d.sees('p1', /✓ eingefügt/)

@@ -334,15 +334,16 @@ function pressProject(slot) {
 }
 
 function pressPrompt(slot) {
+  if (pasting) return
   const entry = pick(slot, page.list.prompts)
-  if (entry && !pasting) pastePrompt(page, entry)
+  if (entry) pastePrompt(page, entry)
 }
 
 async function pastePrompt(current, entry) {
   pasting = { entry, state: 'busy' }
   const error = await run('osascript', ['-l', 'JavaScript', PASTE, entry.text], { env, timeout: 10_000 })
     .then(() => null, error => error)
-  if (error) console.error('Paste:', error.message)
+  if (error) console.error('Paste:', error.stderr || error.signal || error.code) // the message would contain the prompt
   pasting.state = error ? 'failed' : 'ok'
   if (page === current) drawPages()
   await sleep(error ? 2000 : 1000)

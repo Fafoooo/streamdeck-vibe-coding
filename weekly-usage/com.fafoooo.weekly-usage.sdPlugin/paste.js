@@ -5,9 +5,9 @@ ObjC.bindFunction('CGEventCreateKeyboardEvent', ['id', ['id', 'unsigned short', 
 ObjC.bindFunction('CGEventSetFlags', ['void', ['id', 'unsigned long long']])
 ObjC.bindFunction('CGEventPost', ['void', ['unsigned int', 'id']])
 
-const V = 9 // the key code, the same on QWERTY and QWERTZ
+const V = 9 // the key code, the same on QWERTY, QWERTZ and AZERTY
 const COMMAND = 1 << 20
-const READ_S = 0.5 // time the app in front gets to read the clipboard
+const READ_S = 1 // time a busy app in front gets to read the clipboard, before the old content is back
 
 function copyOf(item) {
   const copy = $.NSPasteboardItem.alloc.init

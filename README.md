@@ -169,10 +169,10 @@ Pastes a ready-made prompt into the app in front, like Cmd+V (Stream Deck Mini o
 
 - **Press a prompt** and its text appears where your cursor is: in Claude Code, Codex, a browser, any text field. It is not submitted, so you can add something and press Enter yourself. Then your own keys come back.
 - **Pages** work as in the Team list: up to five prompts fit on one, with more the lower row turns the page.
-- **Your clipboard** is back half a second later. A clipboard manager may still list the prompt.
+- **Your clipboard** is back a second later. A clipboard manager may still list the prompt.
 - **Your own prompts:** click the key in the Stream Deck app and edit the field, one key per line as in [Your own texts](#your-own-texts). A `!` in front has no effect here.
 
-macOS only lets apps press keys that you have allowed to. If the key shows “nicht eingefügt”, turn on “Elgato Stream Deck” in System Settings → Privacy & Security → Accessibility.
+macOS only lets apps press keys that you have allowed to. If the key shows “nicht eingefügt”, turn on “Elgato Stream Deck” in System Settings → Privacy & Security → Accessibility. The key presses the V of QWERTY, QWERTZ and AZERTY keyboards; with Dvorak it hits another shortcut.
 
 ## Development
 
