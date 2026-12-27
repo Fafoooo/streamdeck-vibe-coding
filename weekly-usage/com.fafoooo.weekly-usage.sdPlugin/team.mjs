@@ -146,7 +146,7 @@ const LEFT = `
 const RIGHT = LEFT.replace(/.+/g, row => [...row].reverse().join(''))
 
 // Below the arrow a square per page, the current one white.
-function arrow(slot, page, pages) {
+export function arrow(slot, page, pages) {
   const step = Math.min(20, 132 / pages)
   const squares = Array.from({ length: pages }, (_, i) =>
     `<rect x="${72 + (i - pages / 2 + 0.2) * step}" y="112" width="${step * 0.6}" height="${step * 0.6}" fill="${i === page ? '#fff' : '#6b6b70'}"/>`)
