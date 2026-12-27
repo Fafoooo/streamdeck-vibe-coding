@@ -1,12 +1,12 @@
 {
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "UUID": "com.fafoooo.weekly-usage",
-  "Name": "Weekly Usage",
+  "Name": "Vibe Coding",
   "Version": "1.0.0.0",
   "Author": "Fafoooo",
-  "Description": "Weekly Claude and Codex usage on one key.",
+  "Description": "Weekly Claude and Codex usage, and the state of all sessions with their questions.",
   "URL": "https://github.com/Fafoooo/streamdeck-vibe-coding",
-  "Category": "Weekly Usage",
+  "Category": "Vibe Coding",
   "CategoryIcon": "imgs/icon",
   "Icon": "imgs/plugin",
   "CodePath": "plugin.mjs",
@@ -23,6 +23,25 @@
       "Controllers": ["Keypad"],
       "UserTitleEnabled": false,
       "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "UUID": "com.fafoooo.weekly-usage.sessions",
+      "Name": "Sessions",
+      "Tooltip": "Green: all fine. Orange: a session asks something. Red: login or error. Press to answer.",
+      "Icon": "imgs/sessions",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/sessions-key" }]
+    },
+    {
+      "UUID": "com.fafoooo.weekly-usage.page",
+      "Name": "Answer page",
+      "Icon": "imgs/sessions",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "VisibleInActionsList": false,
+      "States": [{ "Image": "imgs/page-key" }]
     }
-  ]
+  ],
+  "Profiles": [{ "Name": "answers", "DeviceType": 1, "Readonly": true, "AutoInstall": false }]
 }
