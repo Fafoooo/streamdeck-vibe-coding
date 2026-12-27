@@ -46,6 +46,7 @@ if (args[0] === 'connect') {
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...reply }) + '\\n')
   })
 } else {
+  if (process.env.HC_TERMINAL_ID) args[args.length - 1] = '<hc from="' + process.env.HC_TERMINAL_ID + '">' + args.at(-1) + '</hc>'
   log(args)
   const { exit = 0, outcome = 'stopped', delay = 0 } = read('behaviour.json')
   setTimeout(() => {
@@ -147,7 +148,7 @@ async function deck(t, terminals, { texts = TEXTS } = {}) {
   const info = JSON.stringify({ devices: [{ id: 'D', type: 1 }] })
   const plugin = spawn(process.execPath,
     [PLUGIN, '-port', server.address().port, '-pluginUUID', 'U1', '-registerEvent', 'registerPlugin', '-info', info],
-    { stdio: ['ignore', 'ignore', 'pipe'], env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` } })
+    { stdio: ['ignore', 'ignore', 'pipe'], env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, HC_TERMINAL_ID: 't9' } }) // the app was started from a terminal
   plugin.stderr.on('data', chunk => { errors += chunk })
   t.after(async () => {
     if (plugin.exitCode === null) await new Promise(resolve => plugin.on('exit', resolve).kill())

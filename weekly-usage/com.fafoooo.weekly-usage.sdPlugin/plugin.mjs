@@ -21,7 +21,9 @@ const MINI = 1 // device type the bundled answer page is made for
 const SNAPSHOT = join(homedir(), '.claude/plugins/claude-hud/usage.json')
 // The Stream Deck app starts plugins with a bare PATH.
 const PATH = [join(homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].join(':')
-const env = { ...process.env, PATH }
+// An app that was started from a terminal of Herdr passes the identity of that terminal on, and `hc` would sign the texts with it.
+const { HC_TERMINAL_ID, HC_TERMINAL_SOCKET, HC_SCOPE, ...inherited } = process.env
+const env = { ...inherited, PATH }
 const run = promisify(execFile)
 const CLAUDE_EVERY_MS = 1000 // often enough to see the write of every open session
 const CODEX_EVERY_MS = 5 * 60_000
