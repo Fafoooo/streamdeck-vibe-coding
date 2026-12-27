@@ -4,7 +4,7 @@ Elgato Stream Deck plugins for working with AI coding agents. Plain Node modules
 
 | Plugin | What it does |
 |---|---|
-| [`weekly-usage`](weekly-usage/) | **Weekly usage:** one key with the weekly usage of Claude (top) and Codex (below)<br>**Sessions:** one key with the state of all running sessions; answers their questions from the deck<br>**Team:** all open sessions, each with its own creature; sends ready-made texts into any of them<br>**Neue Session:** starts Claude Code in one of your recent projects<br>**Aufnahme:** records a conversation with Vowen; meanwhile the lower row is Pause, Stopp and the running time |
+| [`weekly-usage`](weekly-usage/) | **Weekly usage:** one key with the weekly usage of Claude (top) and Codex (below)<br>**Sessions:** one key with the state of all running sessions; answers their questions from the deck<br>**Team:** all open sessions, each with its own creature; sends ready-made texts into any of them<br>**Neue Session:** starts Claude Code in one of your recent projects<br>**Aufnahme:** records a conversation with Vowen; meanwhile the lower row is Pause, Stopp and the running time<br>**Prompts:** pastes a ready-made prompt where your cursor is, in any app |
 
 ![Top: the Sessions key: a question, a login, finished, working and at rest. Below: the answer page for a question and for a multiple choice](weekly-usage/sessions.png)
 
@@ -14,6 +14,8 @@ Elgato Stream Deck plugins for working with AI coding agents. Plain Node modules
 
 ![The key Aufnahme on your own deck, and the deck during a recording and while it is paused](weekly-usage/record.png)
 
+![The key Prompts, its first page and a prompt that has been pasted](weekly-usage/prompts.png)
+
 > [!NOTE]
 > **This is vibe-coded.** AI coding agents wrote the code from my descriptions. It is made for my own desk and used on one setup: a Mac with a Stream Deck Mini. Questions from Codex and the states for a login or an error are so far only tested with sample data. The Sessions and Team keys type into your agents, approvals and “push and merge” included, so have a look at the code before you rely on it.
 
@@ -22,10 +24,10 @@ Elgato Stream Deck plugins for working with AI coding agents. Plain Node modules
 | You need | For | Notes |
 |---|---|---|
 | Mac with macOS 13 or later | everything | |
-| Stream Deck with app 7.1 or later | everything | the pages for answers, sessions, projects and recordings need a Stream Deck Mini (6 keys); the keys themselves should work on other models too |
+| Stream Deck with app 7.1 or later | everything | the pages for answers, sessions, projects, recordings and prompts need a Stream Deck Mini (6 keys); the keys themselves should work on other models too |
 | Node.js 20.5.1 or later | installing | only for Elgato's CLI, the plugin itself runs on the Node.js of the Stream Deck app |
 | [Herdr](https://herdr.dev) with its commands `hc` and `herdr-app` | Sessions, Team and Neue Session key | the terminal your agents run in, see below |
-| [Claude Code](https://code.claude.com) and/or [Codex CLI](https://github.com/openai/codex) | all keys but Aufnahme | signed in; one of the two is enough |
+| [Claude Code](https://code.claude.com) and/or [Codex CLI](https://github.com/openai/codex) | all keys but Aufnahme and Prompts | signed in; one of the two is enough |
 | [Vowen](https://vowen.ai) with its command `vowen` | Aufnahme key | takes the notes of your conversations |
 | [claude-hud](https://github.com/jarrodwatts/claude-hud) | Claude's bar on the usage key | status line plugin for Claude Code; install it as its README says, then see [Weekly usage](#weekly-usage) |
 
@@ -160,6 +162,17 @@ Records a conversation as a meeting note in [Vowen](https://vowen.ai).
 On other devices the key starts a recording and shows its time; a press during the recording opens Vowen.
 
 The plugin asks Vowen only whether it records and since when. It does not read your notes.
+
+## Prompts
+
+Pastes a ready-made prompt into the app in front, like Cmd+V (Stream Deck Mini only; on other devices the key shows a warning sign).
+
+- **Press a prompt** and its text appears where your cursor is: in Claude Code, Codex, a browser, any text field. It is not submitted, so you can add something and press Enter yourself. Then your own keys come back.
+- **Pages** work as in the Team list: up to five prompts fit on one, with more the lower row turns the page.
+- **Your clipboard** is back half a second later. A clipboard manager may still list the prompt.
+- **Your own prompts:** click the key in the Stream Deck app and edit the field, one key per line as in [Your own texts](#your-own-texts). A `!` in front has no effect here.
+
+macOS only lets apps press keys that you have allowed to. If the key shows “nicht eingefügt”, turn on “Elgato Stream Deck” in System Settings → Privacy & Security → Accessibility.
 
 ## Development
 

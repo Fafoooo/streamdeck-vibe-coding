@@ -4,7 +4,7 @@
   "Name": "Vibe Coding",
   "Version": "1.0.0.0",
   "Author": "Fafoooo",
-  "Description": "Track weekly Claude and Codex usage, answer questions, send ready-made texts to open sessions, start new ones, and record conversations with Vowen.",
+  "Description": "Track weekly Claude and Codex usage, answer questions, send ready-made texts to open sessions, start new ones, record conversations with Vowen, and paste ready-made prompts.",
   "URL": "https://github.com/Fafoooo/streamdeck-vibe-coding",
   "Category": "Vibe Coding",
   "CategoryIcon": "imgs/icon",
@@ -37,7 +37,7 @@
       "UUID": "com.fafoooo.weekly-usage.team",
       "Name": "Team",
       "Tooltip": "All open sessions. Press one to send it a ready-made text.",
-      "PropertyInspectorPath": "ui/team.html",
+      "PropertyInspectorPath": "ui/texts.html",
       "Icon": "imgs/team",
       "Controllers": ["Keypad"],
       "UserTitleEnabled": false,
@@ -60,6 +60,16 @@
       "Controllers": ["Keypad"],
       "UserTitleEnabled": false,
       "States": [{ "Image": "imgs/record-key" }]
+    },
+    {
+      "UUID": "com.fafoooo.weekly-usage.prompts",
+      "Name": "Prompts",
+      "Tooltip": "Paste a ready-made prompt where your cursor is.",
+      "PropertyInspectorPath": "ui/texts.html",
+      "Icon": "imgs/prompts",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/prompts-key" }]
     },
     {
       "UUID": "com.fafoooo.weekly-usage.page",

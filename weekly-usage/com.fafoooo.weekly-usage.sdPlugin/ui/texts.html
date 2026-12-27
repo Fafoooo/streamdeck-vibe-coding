@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="de">
 <meta charset="utf-8">
-<title>Team</title>
+<title>Texte</title>
 <style>
   body {
     background: #2d2d2d;
@@ -31,7 +31,11 @@
 <script>
   window.connectElgatoStreamDeckSocket = (port, uuid, event, info, actionInfo) => {
     const field = document.getElementById('texts')
-    field.value = JSON.parse(actionInfo).payload.settings.texts ?? ''
+    const { action, payload } = JSON.parse(actionInfo)
+    field.value = payload.settings.texts ?? ''
+    if (action.endsWith('.prompts')) {
+      document.getElementById('hint').textContent = 'Beschriftung | Text, der eingefügt wird. Feld leer: Es gelten die Standardtexte.'
+    }
     const socket = new WebSocket(`ws://127.0.0.1:${port}`)
     const send = message => socket.send(JSON.stringify(message))
     socket.onopen = () => send({ event, uuid })

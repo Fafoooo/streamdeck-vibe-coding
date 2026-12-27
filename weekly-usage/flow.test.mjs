@@ -111,6 +111,16 @@ if (args[0] === 'status') {
   }, delay)
 }`
 
+// The script that presses Cmd+V. behaviour.json: { paste: { exit, delay } }.
+const OSASCRIPT = `
+const fs = require('node:fs')
+const file = name => process.env.HOME + '/' + name
+const [flag, language, script, ...texts] = process.argv.slice(2)
+const known = flag === '-l' && language === 'JavaScript' && script.endsWith('/paste.js') && fs.existsSync(script)
+fs.appendFileSync(file('log'), JSON.stringify([known ? 'paste' : 'osascript', ...texts]) + '\\n')
+const { exit = 0, delay = 0 } = JSON.parse(fs.readFileSync(file('behaviour.json'), 'utf8')).paste ?? {}
+setTimeout(() => { process.exitCode = exit }, delay)`
+
 const session = (name, state = 'idle', age = 0, extra) => ({
   address: `addr-${name}`, state: 'live', status: { state }, status_ms: 1_000_000 - age, created_ms: age, turn: 1,
   labels: { where: `${name} / 1` }, cwd: `/home/me/${name}`, ...extra,
@@ -130,6 +140,8 @@ async function until(check, what, ms = 5000) {
 
 // The own deck: action, context, slot. Contexts that start with "p" are those of the bundled page.
 const OWN = [['team', 't', 0], ['sessions', 's', 1], ['start', 'n', 2], ['record', 'r', 5]]
+const PROMPTS = [['prompts', 'q', 0], ['record', 'r', 5]]
+const LINES = 'Eins | -n mach "eins" | $HOME\nZwei | mach zwei\nDrei | c\nVier | d\nFünf | e\nSechs | f\nSieben | g'
 
 async function deck(t, terminals, { texts = TEXTS, type = 1, own = OWN } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'deck-')))
@@ -144,7 +156,8 @@ if [ "$*" = "-b com.vowen.app" ]; then echo '["open","-b","com.vowen.app"]'; els
   writeFileSync(join(bin, 'vowen'), `#!${bin}/node\n${VOWEN}`) // never the real one
   writeFileSync(join(bin, 'codex'), '#!/bin/sh\necho . >> "$HOME/codex"\n') // never the real one
   writeFileSync(join(bin, 'herdr-app'), `#!${bin}/node\n${APP}`) // never the real one either
-  for (const name of ['hc', 'open', 'herdr-app', 'vowen', 'codex']) chmodSync(join(bin, name), 0o755)
+  writeFileSync(join(bin, 'osascript'), `#!${bin}/node\n${OSASCRIPT}`) // never the real one: it would type into the app in front
+  for (const name of ['hc', 'open', 'herdr-app', 'vowen', 'codex', 'osascript']) chmodSync(join(bin, name), 0o755)
   const put = (name, value) => {
     writeFileSync(join(home, `${name}.tmp`), JSON.stringify(value))
     renameSync(join(home, `${name}.tmp`), join(home, name))
@@ -156,6 +169,7 @@ if [ "$*" = "-b com.vowen.app" ]; then echo '["open","-b","com.vowen.app"]'; els
   const images = new Map() // context -> SVG on that key
   const switches = []
   const settings = []
+  const alerts = []
   let stored = { texts }
   let socket, onPage = false, errors = ''
 
@@ -184,6 +198,7 @@ if [ "$*" = "-b com.vowen.app" ]; then echo '["open","-b","com.vowen.app"]'; els
       settings.push(message)
       stored = message.payload
     }
+    if (message.event === 'showAlert') alerts.push(message.context)
     if (message.event === 'switchToProfile') {
       switches.push(message.payload.profile ?? 'own')
       if (Boolean(message.payload.profile) !== onPage) turn()
@@ -229,7 +244,7 @@ if [ "$*" = "-b com.vowen.app" ]; then echo '["open","-b","com.vowen.app"]'; els
     .map(([, text]) => text.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code))).join(' ')
   const dump = () => `${[...images.keys()].sort().map(context => `${context}=${words(context)}`).join(', ')}\n${errors}`
   const self = {
-    put, switches, settings, words,
+    put, switches, settings, alerts, words,
     image: context => images.get(context),
     errors: () => errors,
     // Without what the usage key logs when it has nothing to read.
@@ -252,6 +267,13 @@ if [ "$*" = "-b com.vowen.app" ]; then echo '["open","-b","com.vowen.app"]'; els
     projects: async first => {
       await self.sees('n', /Neue Session/)
       await self.press('n')
+      await self.sees('p0', first)
+      await self.sees('p5', /Zurück/)
+    },
+    // From the own deck to the prompts.
+    prompts: async first => {
+      await self.sees('q', /Prompts/)
+      await self.press('q')
       await self.sees('p0', first)
       await self.sees('p5', /Zurück/)
     },
@@ -819,6 +841,113 @@ describe('flows', { concurrency: true }, () => {
       assert.deepEqual(d.log(), [['open']])
       assert.deepEqual(d.switches, [])
     }
+  })
+
+  // --- Prompts -----------------------------------------------------------------------------------
+
+  test('writes the default prompts into blank settings', async t => {
+    const d = await deck(t, [], { own: PROMPTS, texts: ' ' })
+    await until(() => d.settings.length, 'setSettings')
+    assert.equal(d.settings[0].context, 'q')
+    assert.match(d.settings[0].payload.texts, /^Commit & Push \| /)
+    await d.prompts(/Commit & Push/)
+  })
+
+  test('pastes a prompt once, sends it to no session and returns to the own deck', async t => {
+    const d = await deck(t, [session('shop')], { own: PROMPTS, texts: LINES })
+    d.put('behaviour.json', { paste: { delay: 500 } })
+    await d.prompts(/^Eins$/)
+    await d.press('p0')
+    await d.sees('p0', /fügt ein/)
+    d.tap('p0')
+    d.tap('p1')
+    await d.sees('p0', /✓ eingefügt/)
+    await d.home()
+    assert.deepEqual(d.log(), [['paste', '-n mach "eins" | $HOME']])
+    assert.deepEqual(d.switches, ['answers', 'own'])
+  })
+
+  test('turns the pages of the prompts and ignores a press meant for the keys before', async t => {
+    const d = await deck(t, [], { own: PROMPTS, texts: LINES })
+    await d.prompts(/^Eins$/)
+    await d.at('1/3')
+    d.tap('p3')
+    await d.sees('p0', /^Sieben$/)
+    d.tap('p0') // too soon after the page was turned
+    await d.empty('p1')
+    d.tap('p4')
+    await d.sees('p0', /^Eins$/)
+    d.tap('p4')
+    await d.sees('p0', /^Vier$/)
+    await sleep(300)
+    assert.deepEqual(d.log(), [])
+    d.tap('p5')
+    await d.home()
+    assert.deepEqual(d.switches, ['answers', 'own'])
+  })
+
+  test('says when a prompt could not be pasted, and takes the next one', async t => {
+    const d = await deck(t, [], { own: PROMPTS, texts: LINES })
+    d.put('behaviour.json', { paste: { exit: 1 } })
+    await d.prompts(/^Eins$/)
+    await d.press('p0')
+    await d.sees('p0', /nicht eingefügt/)
+    await d.sees('p0', /^Eins$/)
+    assert.match(d.errors(), /Paste:/)
+    d.put('behaviour.json', {})
+    await d.press('p1')
+    await d.sees('p1', /✓ eingefügt/)
+    await d.home()
+    assert.equal(d.log().length, 2)
+  })
+
+  test('leaves the deck alone when a paste ends after going back, and takes one at a time', async t => {
+    const d = await deck(t, [], { own: PROMPTS, texts: LINES })
+    d.put('behaviour.json', { paste: { delay: 1500 } })
+    await d.prompts(/^Eins$/)
+    await d.press('p0')
+    await d.sees('p0', /fügt ein/)
+    d.tap('p5')
+    await d.home()
+    await d.prompts(/^Eins$/)
+    await d.press('p1') // the clipboard still belongs to the first one
+    await sleep(2500)
+    assert.deepEqual(d.log(), [['paste', '-n mach "eins" | $HOME']])
+    assert.deepEqual(d.switches, ['answers', 'own', 'answers'])
+    await d.press('p1')
+    await until(() => d.log().length === 2, 'the second paste')
+  })
+
+  test('keeps the prompts open whatever Herdr and its sessions do', async t => {
+    const d = await deck(t, [session('wiki')], { own: PROMPTS, texts: LINES })
+    await d.prompts(/^Eins$/)
+    for (const state of [{ terminals: [], down: true }, { terminals: [asking('wiki', 1, 'Small')] }, { terminals: [] }]) {
+      d.put('terminals.json', state)
+      await sleep(1300) // one look at Herdr
+      assert.match(d.words('p0'), /^Eins$/)
+    }
+    assert.deepEqual(d.switches, ['answers'])
+  })
+
+  test('returns from the prompts to the recording page', async t => {
+    const d = await deck(t, [], { own: PROMPTS, texts: LINES })
+    await d.open()
+    await d.press('p0')
+    await d.sees('p0', /^Eins$/)
+    await d.press('p0')
+    await d.sees('p0', /✓ eingefügt/)
+    await d.recording()
+    await d.sees('p0', /Prompts/)
+    assert.deepEqual(d.switches, ['answers'])
+  })
+
+  test('shows a warning instead of the prompts on other devices', async t => {
+    const d = await deck(t, [], { own: PROMPTS, texts: LINES, type: 0 })
+    await d.sees('q', /Prompts/)
+    await d.press('q')
+    await until(() => d.alerts.length, 'showAlert')
+    assert.deepEqual(d.alerts, ['q'])
+    assert.deepEqual(d.switches, [])
   })
 
   // --- Aufnahme ----------------------------------------------------------------------------------

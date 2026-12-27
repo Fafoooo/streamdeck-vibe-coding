@@ -1,6 +1,6 @@
 // Stream Deck entry file.
 // Usage key: snapshot file written by the claude-hud status line, and `codex app-server`.
-// Sessions, Team, Neue Session and Aufnahme share the bundled profile.
+// Sessions, Team, Neue Session, Aufnahme and Prompts share the bundled profile.
 import { execFile, spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual, promisify } from 'node:util'
 import { herdr } from './herdr.mjs'
 import { recentProjects } from './projects.mjs'
+import { PROMPT_TEXTS, promptsImage, promptsKeyImage } from './prompts.mjs'
 import { recordImage, recordingImage } from './record.mjs'
 import { justFinished, key, overview, pageImage, readMenu, sessionsImage } from './sessions.mjs'
 import { projectsImage, startImage } from './start.mjs'
@@ -20,9 +21,12 @@ const SESSIONS = 'com.fafoooo.weekly-usage.sessions'
 const TEAM = 'com.fafoooo.weekly-usage.team'
 const START = 'com.fafoooo.weekly-usage.start'
 const RECORD = 'com.fafoooo.weekly-usage.record'
+const PROMPTS = 'com.fafoooo.weekly-usage.prompts'
 const PAGE = 'com.fafoooo.weekly-usage.page'
 const MINI = 1 // device type the bundled answer page is made for
+const DEFAULTS = { [TEAM]: TEXTS, [PROMPTS]: PROMPT_TEXTS }
 
+const PASTE = join(import.meta.dirname, 'paste.js')
 const SNAPSHOT = join(homedir(), '.claude/plugins/claude-hud/usage.json')
 // The Stream Deck app starts plugins with a bare PATH.
 const PATH = [join(homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].join(':')
@@ -68,8 +72,8 @@ socket.onmessage = ({ data }) => {
       if (page.list || page.device === device) page.since = Date.now()
       else if (ask) ask.since = Date.now()
     }
-    if (action === TEAM && !payload.settings?.texts?.trim()) {
-      send({ event: 'setSettings', context, payload: { texts: TEXTS } })
+    if (DEFAULTS[action] && !payload.settings?.texts?.trim()) {
+      send({ event: 'setSettings', context, payload: { texts: DEFAULTS[action] } })
     }
   }
   const shown = keys.get(context)
@@ -115,6 +119,7 @@ let ask = null // The question selected by the Sessions key.
 let page = { kind: 'answer' }
 let recordPage = null // The recording page to come back to from the other pages.
 let starting = null
+let pasting = null
 let frame = 0
 let looking
 let answering = false
@@ -134,6 +139,7 @@ function drawSessionKey() {
 function drawPages() {
   const step = Math.floor(frame / 2)
   draw(START, () => startImage(step))
+  draw(PROMPTS, () => promptsKeyImage(step))
   if (view !== undefined) draw(TEAM, () => teamImage(crew, step))
   const now = Date.now()
   draw(RECORD, () => recordImage(recordStarting === 'busy' ? null : note, recordStarting, step, now))
@@ -146,6 +152,11 @@ function drawPages() {
   if (page.kind === 'projects') {
     const contents = pageOf(page.list.projects, page.list.index)
     draw(PAGE, slot => projectsImage(slot, contents, starting, step))
+    return
+  }
+  if (page.kind === 'prompts') {
+    const contents = pageOf(page.list.prompts, page.list.index)
+    draw(PAGE, slot => promptsImage(slot, contents, pasting))
     return
   }
   if (view === undefined) return
@@ -180,7 +191,7 @@ async function pollSessions() {
   } catch (error) {
     console.error('Herdr:', error.message)
     view = crew = ask = null
-    if (page.list && page.kind !== 'projects') closePage(page.list.device)
+    if (page.list && page.kind !== 'projects' && page.kind !== 'prompts') closePage(page.list.device)
   }
   drawSessions()
   if (!view || ask || page.list || page.kind === 'record') return
@@ -246,6 +257,12 @@ async function openProjects(context, device, current) {
   switchToAnswers(device)
 }
 
+function openPrompts(context, device, texts) {
+  if (devices.get(device) !== MINI) return send({ event: 'showAlert', context })
+  page = { kind: 'prompts', list: { device, prompts: readTexts(texts, PROMPT_TEXTS), index: 0 }, since: Date.now() }
+  switchToAnswers(device)
+}
+
 function closePage(device) {
   if (recordPage?.device === device) {
     if (page.kind !== 'record' && note) return showRecording()
@@ -273,6 +290,7 @@ function pressKey(context, key, current) {
   if (action === SESSIONS) openPage(device)
   if (action === TEAM) openTeam(context, device, settings?.texts, current)
   if (action === START) openProjects(context, device, current)
+  if (action === PROMPTS) openPrompts(context, device, settings?.texts)
   if (action === USAGE) refreshUsage()
   if (action === RECORD) pressRecord(context, device)
   if (action === PAGE) pressPage(context, slot, device)
@@ -281,10 +299,11 @@ function pressKey(context, key, current) {
 function pressPage(context, slot, device) {
   if (page.kind === 'record') return pressRecording(context, slot, device)
   if (slot === 5) {
-    if (page.list && page.kind !== 'list' && page.kind !== 'projects') return showList(page.list, page.list.index)
+    if (page.kind === 'texts' || (page.kind === 'answer' && page.list)) return showList(page.list, page.list.index)
     return closePage(device)
   }
   if (page.kind === 'projects') return pressProject(slot)
+  if (page.kind === 'prompts') return pressPrompt(slot)
   if (page.kind === 'list') return pressList(slot)
   if (page.kind === 'texts') return pressTexts(slot)
   if ((page.list || page.device === device) && settling(page)) return
@@ -300,16 +319,37 @@ const memberOf = ({ address }) => crew.find(member => member.address === address
 const showList = (list, index = 0) => { page = { kind: 'list', list: { ...list, index }, since: Date.now() } }
 const arrow = (slot, pages) => pages > 1 && (slot === 3 || slot === 4)
 
-function pressProject(slot) {
+// The one of `all` on the key. An arrow turns the page instead.
+function pick(slot, all) {
   const { list } = page
-  const { items, page: index, pages } = pageOf(list.projects, list.index)
-  if (arrow(slot, pages)) {
-    list.index = index + (slot === 3 ? -1 : 1)
-    page.since = Date.now()
-    return
-  }
-  const project = items[slot]
-  if (project && !starting && !settling(page)) startProject(page, project)
+  const { items, page: index, pages } = pageOf(all, list.index)
+  if (!arrow(slot, pages)) return settling(page) ? undefined : items[slot]
+  list.index = index + (slot === 3 ? -1 : 1)
+  page.since = Date.now()
+}
+
+function pressProject(slot) {
+  const project = pick(slot, page.list.projects)
+  if (project && !starting) startProject(page, project)
+}
+
+function pressPrompt(slot) {
+  const entry = pick(slot, page.list.prompts)
+  if (entry && !pasting) pastePrompt(page, entry)
+}
+
+async function pastePrompt(current, entry) {
+  pasting = { entry, state: 'busy' }
+  const error = await run('osascript', ['-l', 'JavaScript', PASTE, entry.text], { env, timeout: 10_000 })
+    .then(() => null, error => error)
+  if (error) console.error('Paste:', error.message)
+  pasting.state = error ? 'failed' : 'ok'
+  if (page === current) drawPages()
+  await sleep(error ? 2000 : 1000)
+  pasting = null
+  if (page !== current) return
+  if (error) drawPages()
+  else closePage(current.list.device)
 }
 
 const herdrApp = args => run('herdr-app', args, { env, timeout: 20_000 })

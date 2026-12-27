@@ -11,7 +11,7 @@ Erklären | erklär mir das kürzer und einfacher
 Prüfen | schau nochmal drüber, ob alles stimmt
 ! Push & Merge | push es und merge es nach main`
 
-export function readTexts(source) {
+export function readTexts(source, defaults = TEXTS) {
   const entries = (typeof source === 'string' ? source : '').split('\n').flatMap(line => {
     const trimmed = line.trim()
     const confirm = trimmed.startsWith('!')
@@ -21,7 +21,7 @@ export function readTexts(source) {
     const text = separator < 0 ? '' : words.slice(separator + 1).trim()
     return name || text ? [{ label: name || text, text: text || name, confirm }] : []
   })
-  return entries.length ? entries : readTexts(TEXTS)
+  return entries.length ? entries : readTexts(defaults)
 }
 
 export function roster(terminals, worn) {
