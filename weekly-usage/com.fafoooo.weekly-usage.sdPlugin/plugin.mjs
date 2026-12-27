@@ -95,8 +95,7 @@ setInterval(() => {
 
 function draw(action, svg) {
   for (const [context, key] of keys) {
-    const shown = page.kind === 'record' && key.device === page.device && key.action === PAGE
-      ? page.top[key.slot]?.action ?? PAGE : key.action
+    const shown = page.kind === 'record' && key.action === PAGE ? page.top[key.slot]?.action ?? PAGE : key.action
     if (shown !== action) continue
     const image = `data:image/svg+xml,${encodeURIComponent(svg(key.slot))}`
     if (key.image === image) continue
@@ -275,12 +274,12 @@ function pressKey(context, key, current) {
   if (action === TEAM) openTeam(context, device, settings?.texts, current)
   if (action === START) openProjects(context, device, current)
   if (action === USAGE) refreshUsage()
-  if (action === RECORD) pressRecord(context, key)
+  if (action === RECORD) pressRecord(context, device)
   if (action === PAGE) pressPage(context, slot, device)
 }
 
 function pressPage(context, slot, device) {
-  if (page.kind === 'record' && page.device === device) return pressRecording(context, slot, device)
+  if (page.kind === 'record') return pressRecording(context, slot, device)
   if (slot === 5) {
     if (page.list && page.kind !== 'list' && page.kind !== 'projects') return showList(page.list, page.list.index)
     return closePage(device)
@@ -503,11 +502,10 @@ async function changeNote(command) {
   return error
 }
 
-async function pressRecord(context, key) {
+async function pressRecord(context, device) {
   if (noteCommand === 'start') return
   await checkRecording()
-  if (noteCommand === 'start' || keys.get(context) !== key) return
-  const { device } = key
+  if (noteCommand === 'start' || !keys.has(context)) return
   if (note) {
     if (devices.get(device) === MINI) openRecording(device)
     else spawn('open', ['-b', 'com.vowen.app'], { stdio: 'ignore', env }).on('error', console.error)
@@ -520,7 +518,7 @@ async function pressRecord(context, key) {
   const error = await changeNote('start')
   recordStarting = null
   if (note) {
-    if (devices.get(device) === MINI && keys.get(context) === key) openRecording(device)
+    if (devices.get(device) === MINI && keys.has(context)) openRecording(device)
   } else {
     if (!error) console.error('Vowen: no recording after start')
     recordStarting = 'failed'
@@ -530,7 +528,6 @@ async function pressRecord(context, key) {
 }
 
 function openRecording(device) {
-  if (recordPage?.device === device) return
   const top = []
   for (const key of keys.values()) {
     if (key.device === device && key.action !== PAGE && key.slot < 3) top[key.slot] = key

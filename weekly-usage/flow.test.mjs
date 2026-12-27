@@ -139,7 +139,7 @@ async function deck(t, terminals, { texts = TEXTS, type = 1, own = OWN } = {}) {
   writeFileSync(join(bin, 'hc'), `#!${bin}/node\n${HC}`)
   // Never the real app. Only Vowen is told apart.
   writeFileSync(join(bin, 'open'), `#!/bin/sh
-if [ "$2" = com.vowen.app ]; then echo '["open","-b","com.vowen.app"]'; else echo '["open"]'; fi >> "$HOME/log"
+if [ "$*" = "-b com.vowen.app" ]; then echo '["open","-b","com.vowen.app"]'; else echo '["open"]'; fi >> "$HOME/log"
 `)
   writeFileSync(join(bin, 'vowen'), `#!${bin}/node\n${VOWEN}`) // never the real one
   writeFileSync(join(bin, 'codex'), '#!/bin/sh\necho . >> "$HOME/codex"\n') // never the real one
@@ -965,7 +965,7 @@ describe('flows', { concurrency: true }, () => {
     await d.press('p4')
     await d.sees('p4', /Nochmal drücken/)
     await d.press('p3') // another press disarms
-    await d.sees('p4', /^Stopp$/)
+    await d.sees('p4', /^Stopp$/, 1000) // long before it expires
     await d.sees('p3', /^Weiter$/)
     await d.press('p4')
     await d.sees('p4', /Nochmal drücken/)
