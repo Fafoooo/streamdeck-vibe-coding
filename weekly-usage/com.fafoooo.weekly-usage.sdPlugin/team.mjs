@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { costumes, figure, WIDTH } from './figures.mjs'
-import { bar, COLORS, fitted, key, label, liveSessions, mood, OPTION, project, unseen } from './sessions.mjs'
+import { backBar, backKey, COLORS, fitted, icon, key, label, liveSessions, mood, OPTION, project, unseen } from './sessions.mjs'
 
 export const TEXTS = `Weiter | mach weiter, wo du aufgehört hast
 Stand | gib mir eine kurze Zusammenfassung, wo wir stehen
@@ -48,7 +48,6 @@ export function roster(terminals, worn) {
 export function ranked(crew) {
   const priority = { asking: 0, failed: 1, done: 2, working: 3, resting: 4 } // like Herdr
   return crew.toSorted((a, b) => priority[a.mood] - priority[b.mood] || b.session.status_ms - a.session.status_ms)
-    .map(({ address }) => address)
 }
 
 export function pageOf(items, page) {
@@ -58,13 +57,11 @@ export function pageOf(items, page) {
   return { items: items.slice(page * 3, page * 3 + 3), page, pages }
 }
 
-export function listPage(crew, order, page) {
-  const result = pageOf(order, page)
-  const members = result.items.map(address => crew.find(member => member.address === address) ?? null)
-  const taken = new Set(members.flatMap(member => member ? [member.costume] : []))
+export function listPage(crew, page) {
+  const result = pageOf(ranked(crew), page)
+  const taken = new Set(result.items.map(({ costume }) => costume))
   const shown = new Set()
-  const items = members.map(member => {
-    if (!member) return null
+  const items = result.items.map(member => {
     if (shown.has(member.costume)) {
       const costume = costumes.find(name => !taken.has(name))
       taken.add(costume)
@@ -136,11 +133,28 @@ export function teamImage(crew, frame) {
   return key(colors, creature('beanie', pose, frame) + (z >= 0 ? sleeping(z) : '') + label(caption, 72, 131, 20, colors.text))
 }
 
-const arrow = (slot, page, pages) => key({ back: OPTION },
-  label(slot === 3 ? '‹' : '›', 72, 84, 66, '#fff') + label(`${page + 1}/${pages}`, 72, 122, 18, '#fff'))
+const LEFT = `
+....##
+...###
+..###.
+.###..
+###...
+.###..
+..###.
+...###
+....##`
+const RIGHT = LEFT.replace(/.+/g, row => [...row].reverse().join(''))
+
+// Below the arrow a square per page, the current one white.
+function arrow(slot, page, pages) {
+  const step = Math.min(20, 132 / pages)
+  const squares = Array.from({ length: pages }, (_, i) =>
+    `<rect x="${72 + (i - pages / 2 + 0.2) * step}" y="112" width="${step * 0.6}" height="${step * 0.6}" fill="${i === page ? '#fff' : '#6b6b70'}"/>`)
+  return key({ back: OPTION }, icon(slot === 3 ? LEFT : RIGHT, 54, 36, 6) + squares.join(''))
+}
 
 export function listImage(slot, { items, page, pages }, frame) {
-  if (slot === 5) return key(BLACK, bar('Zurück'))
+  if (slot === 5) return backKey()
   if (pages > 1 && (slot === 3 || slot === 4)) return arrow(slot, page, pages)
   const member = items[slot]
   if (!member) return key(BLACK, '')
@@ -161,7 +175,7 @@ export function textsImage(slot, { items, page, pages }, { member, armed, sent }
   if (slot === 5) {
     const colors = MOODS[member.mood]
     return key(colors, fitted(member.name, { top: 0, height: 40, sizes: [22, 18], color: colors.text })
-      + creature(member.costume, POSES[member.mood](frame, slot), frame, 109, 0.7) + bar('Zurück'))
+      + creature(member.costume, POSES[member.mood](frame, slot), frame, 109, 0.7) + backBar())
   }
   if (pages > 1 && (slot === 3 || slot === 4)) return arrow(slot, page, pages)
   const entry = items[slot]

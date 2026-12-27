@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual, promisify } from 'node:util'
 import { herdr } from './herdr.mjs'
 import { justFinished, overview, pageImage, readMenu, sessionsImage } from './sessions.mjs'
-import { listImage, listPage, ranked, readTexts, roster, teamImage, TEXTS, textsImage, textsPage } from './team.mjs'
+import { listImage, listPage, readTexts, roster, teamImage, TEXTS, textsImage, textsPage } from './team.mjs'
 import { claudeReading, codexReading, keyImage, newest } from './usage.mjs'
 
 const USAGE = 'com.fafoooo.weekly-usage.key'
@@ -122,7 +122,9 @@ function drawPages() {
   const step = Math.floor(frame / 2)
   draw(TEAM, () => teamImage(crew, step))
   if (page.kind === 'list') {
-    const contents = listing(page.list)
+    const contents = listPage(crew, page.list.index)
+    const places = contents.items.map(({ address }) => address).join()
+    if (places !== page.places) Object.assign(page, { places, since: Date.now() })
     draw(PAGE, slot => listImage(slot, contents, step))
   } else if (page.kind === 'texts') {
     const member = memberOf(page)
@@ -145,11 +147,7 @@ async function pollSessions() {
     terminals = await listTerminals()
     view = overview(terminals)
     crew = roster(terminals, worn)
-    if (page.list) {
-      const { order } = page.list
-      for (const { address } of crew) if (!order.includes(address)) order.push(address)
-      if (page.kind === 'texts' && !memberOf(page)) showList(page.list)
-    }
+    if (page.kind === 'texts' && !memberOf(page)) showList(page.list)
     if (page.kind === 'answer') await refreshAsk(page)
   } catch (error) {
     console.error('Herdr:', error.message)
@@ -204,7 +202,7 @@ async function openTeam(context, device, texts) {
   await refreshSessions()
   if (!keys.has(context)) return // the profile has changed meanwhile
   if (!crew?.length) return openHerdr()
-  showList({ device, order: ranked(crew), index: 0, texts: readTexts(texts) })
+  showList({ device, texts: readTexts(texts) })
   switchTo(device, { profile: 'answers' })
 }
 
@@ -224,7 +222,7 @@ const openHerdr = () => spawn('open', ['-b', 'dev.herdr.app'], { stdio: 'ignore'
 
 function pressPage(slot, device) {
   if (slot === 5) {
-    if (page.list && page.kind !== 'list') return showList(page.list)
+    if (page.list && page.kind !== 'list') return showList(page.list, page.list.index)
     return closePage(device)
   }
   if (page.kind === 'list') return pressList(slot)
@@ -238,17 +236,15 @@ function pressPage(slot, device) {
 }
 
 const settling = ({ since }) => Date.now() - since <= SETTLE_MS
-const listing = ({ order, index }) => listPage(crew, order, index)
 const memberOf = ({ address }) => crew.find(member => member.address === address)
-const showList = list => { page = { kind: 'list', list, since: Date.now() } }
+const showList = (list, index = 0) => { page = { kind: 'list', list: { ...list, index }, since: Date.now() } }
 const arrow = (slot, pages) => pages > 1 && (slot === 3 || slot === 4)
 
 function pressList(slot) {
   const { list } = page
-  const { items, page: index, pages } = listing(list)
+  const { items, page: index, pages } = listPage(crew, list.index)
   if (arrow(slot, pages)) {
     list.index = (index + (slot === 3 ? -1 : 1) + pages) % pages
-    page.since = Date.now()
     return
   }
   const member = items[slot]
@@ -297,6 +293,7 @@ async function sendEntry(current, entry) {
   if (page.sent !== sent) return
   drawPages()
   await sleep(ok ? 1000 : 2000)
+  if (ok) await refreshSessions()
   if (page.sent !== sent) return
   if (ok) showList(page.list)
   else page.sent = null

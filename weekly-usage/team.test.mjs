@@ -83,7 +83,7 @@ test('lists asking first, then failed, finished, working and resting, the latest
   const status = [{ state: 'working' }, { state: 'blocked', kind: 'question' }, { state: 'error' }, { state: 'done' }, { state: 'blocked', kind: 'permission' }, { state: 'blocked', kind: 'auth' }]
   const finished = session(7, { status: { state: 'done' }, turn: 2, labels: { where: 'shop / 1', 'herdr.seen': '1' } })
   const crew = roster([...status.map((each, i) => session(i + 1, { status: each })), session(8), finished], new Map())
-  assert.deepEqual(ranked(crew), ['a5', 'a2', 'a6', 'a3', 'a7', 'a8', 'a1', 'a4'])
+  assert.deepEqual(ranked(crew).map(({ address }) => address), ['a5', 'a2', 'a6', 'a3', 'a7', 'a8', 'a1', 'a4'])
 })
 
 test('shows five on one page and three per page beyond that', () => {
@@ -94,18 +94,14 @@ test('shows five on one page and three per page beyond that', () => {
   assert.deepEqual(pageOf(seven, 3), { items: [1, 2, 3], page: 0, pages: 3 })
 })
 
-test('leaves the key of an ended session empty', () => {
-  const crew = roster(sessions(3), new Map())
-  assert.deepEqual(listPage(crew.filter(member => member.address !== 'a2'), ['a1', 'a2', 'a3'], 0),
-    { items: [crew[0], null, crew[2]], page: 0, pages: 1 })
-})
-
 test('never shows a costume twice on one page', () => {
   const crew = roster(sessions(40), new Map())
-  const alike = [...crew].sort((a, b) => costumes.indexOf(a.costume) - costumes.indexOf(b.costume)).map(member => member.address)
+  crew.sort((a, b) => costumes.indexOf(a.costume) - costumes.indexOf(b.costume))
+  crew.forEach(({ session }, i) => { session.status_ms = -i }) // the same costumes next to each other in the list
+  const alike = crew.map(member => member.address)
   const before = crew.map(member => member.costume)
   for (let page = 0; page < 14; page++) {
-    const { items } = listPage(crew, alike, page)
+    const { items } = listPage(crew, page)
     assert.equal(new Set(items.map(member => member.costume)).size, items.length, `page ${page}`)
     assert.deepEqual(items.map(member => member.address), alike.slice(page * 3, page * 3 + 3))
   }
@@ -135,19 +131,25 @@ test('draws the list with a session per key and the way back', () => {
   assert.deepEqual([0, 1, 2, 3].map(slot => words(key(slot))), ['shop1', 'shop2', 'shop3', 'shop4'])
   assert.doesNotMatch(key(4), /<text/)
   assert.equal(back(key(4)), BLACK)
-  assert.equal(back(key(5)), BLACK)
-  assert.match(words(key(5)), /Zurück/)
+  assert.equal(back(key(5)), OPTION)
+  assert.equal(words(key(5)), 'Zurück')
+  assert.match(key(5), /<path/)
   const [unseen] = roster([session(1, { status: { state: 'done' }, turn: 2, labels: { where: 'shop / 1', 'herdr.seen': '1' } })], new Map())
-  const finished = listImage(0, { items: [unseen, null], page: 0, pages: 1 }, 0)
+  const finished = listImage(0, { items: [unseen], page: 0, pages: 1 }, 0)
   assert.match(words(finished), /✓/)
   assert.equal(back(finished), GREEN)
-  assert.doesNotMatch(listImage(1, { items: [unseen, null], page: 0, pages: 1 }, 0), /<text/)
 })
 
-test('draws the arrows with the page number', () => {
+const place = svg => [...svg.matchAll(/<rect x="([^"]+)" y="112" width="([^"]+)"[^>]*fill="([^"]+)"/g)]
+  .map(([, x, width, color]) => ({ x: Number(x), end: Number(x) + Number(width), here: color === '#fff' }))
+
+test('draws the arrows with a square per page, the current one white', () => {
   const page = { items: roster(sessions(1), new Map()), page: 1, pages: 4 }
-  assert.match(words(listImage(3, page, 0)), /‹.*2\/4/)
-  assert.match(words(listImage(4, page, 0)), /›.*2\/4/)
+  const [left, right] = [3, 4].map(slot => listImage(slot, page, 0))
+  assert.notEqual(left, right)
+  for (const arrow of [left, right]) assert.deepEqual(place(arrow).map(({ here }) => here), [false, true, false, false])
+  const many = place(listImage(3, { ...page, page: 13, pages: 14 }, 0))
+  assert.ok(many.length === 14 && many[0].x >= 0 && many[13].end <= 144)
   for (const slot of [1, 2]) assert.doesNotMatch(listImage(slot, page, 0), /<text/)
 })
 
@@ -169,8 +171,7 @@ const textsKey = (slot, state = {}, source = DEFAULTS, page = 0) =>
 test('draws the texts, the arrows and the session', () => {
   assert.deepEqual([0, 1, 2].map(slot => words(textsKey(slot))), ['Weiter', 'Stand', 'Nächstes'])
   assert.equal(back(textsKey(0)), OPTION)
-  assert.match(words(textsKey(3)), /‹.*1\/3/)
-  assert.match(words(textsKey(4)), /›.*1\/3/)
+  for (const slot of [3, 4]) assert.deepEqual(place(textsKey(slot)).map(({ here }) => here), [true, false, false])
   assert.match(words(textsKey(5)), /blog.*Zurück/)
   assert.equal(back(textsKey(5)), RESTING)
   assert.equal(back(textsKey(5, { member: member('blocked') })), RED)

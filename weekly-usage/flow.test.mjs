@@ -164,6 +164,11 @@ async function deck(t, terminals, { texts = TEXTS } = {}) {
     put, switches, settings, words,
     log: () => existsSync(join(home, 'log')) ? readFileSync(join(home, 'log'), 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [],
     sees: (context, pattern, ms) => until(() => pattern.test(words(context)), () => `${context} to show ${pattern}; ${dump()}`, ms),
+    // The current page as the squares below an arrow show it, for example "2/3".
+    at: place => until(() => {
+      const squares = [...(images.get('p4') ?? '').matchAll(/ y="112"[^>]*fill="([^"]+)"/g)]
+      return place === `${squares.findIndex(([, color]) => color === '#fff') + 1}/${squares.length}`
+    }, () => `page ${place}; ${dump()}`),
     // A key that is on the deck and has nothing written on it.
     empty: context => until(() => images.has(context) && !words(context), () => `${context} to be empty; ${dump()}`),
     logged: count => until(() => self.log().length >= count, () => `${count} calls, got ${JSON.stringify(self.log())}; ${dump()}`),
@@ -342,14 +347,13 @@ describe('flows', { concurrency: true }, () => {
     assert.deepEqual(d.log(), [])
   })
 
-  test('turns the pages of seven sessions and keeps their places', async t => {
+  test('turns the pages of seven sessions', async t => {
     const names = ['shop', 'blog', 'docs', 'wiki', 'mail', 'play', 'tool']
     const all = names.map((name, i) => session(name, 'idle', i + 1))
     const d = await deck(t, all)
     await d.list(/shop/)
     d.tap('p0') // too soon after the keys changed
-    await d.sees('p3', /‹.*1\/3/)
-    await d.sees('p4', /›.*1\/3/)
+    await d.at('1/3')
     d.tap('p4') // arrows are not delayed
     await d.sees('p0', /^wiki$/)
     assert.deepEqual(['p1', 'p2'].map(d.words), ['mail', 'play'])
@@ -360,14 +364,58 @@ describe('flows', { concurrency: true }, () => {
     await d.sees('p0', /^shop$/)
     d.tap('p3')
     await d.sees('p0', /^tool$/)
-    d.put('terminals.json', { terminals: [...all.filter(each => each.address !== 'addr-shop'), session('neu', 'blocked', 9)] })
-    await d.sees('p1', /^neu$/) // appended, although it asks
-    d.tap('p4')
-    await d.empty('p0')
-    assert.deepEqual(['p1', 'p2'].map(d.words), ['blog', 'docs'])
+    await d.at('3/3')
+    d.put('terminals.json', { terminals: [...all, ...['neu', 'mehr', 'viel'].map((name, i) => session(name, 'idle', i + 8))] })
+    await d.at('3/4') // a further page does not turn the open one
+    assert.equal(d.words('p0'), 'tool')
+    d.put('terminals.json', { terminals: all })
+    await d.at('3/3')
     await d.press('p0')
+    await d.sees('p5', /tool.*Zurück/)
+    d.tap('p5') // back to the same page
+    await d.sees('p0', /^tool$/)
+    await d.at('3/3')
+    await d.press('p0')
+    await d.sees('p5', /tool.*Zurück/)
+    await d.press('p0')
+    await d.logged(1)
+    d.put('terminals.json', { terminals: [...all.slice(0, 6), session('tool', 'working')] })
+    await d.sees('p1', /^shop$/) // after a text the first page, where the session works now
+    assert.equal(d.words('p0'), 'tool')
+    await d.at('1/3')
+    d.tap('p4')
+    await d.sees('p0', /^docs$/)
+    await d.press('p0')
+    await d.sees('p5', /docs.*Zurück/)
+    d.put('terminals.json', { terminals: all.filter(each => each.address !== 'addr-docs') })
+    await d.sees('p0', /^shop$/) // its session has ended
+    await d.at('1/2')
+  })
+
+  test('keeps the open list in order and ignores a press meant for the old one', async t => {
+    const others = ['blog', 'docs', 'wiki', 'mail'].map((name, i) => session(name, 'idle', i + 2))
+    const tool = (state, seen) => session('tool', state, 9, { turn: 2, labels: { where: 'tool / 1', 'herdr.seen': seen } })
+    const d = await deck(t, [session('shop', 'idle', 1), ...others, tool('working', '1')])
+    const names = () => ['p0', 'p1', 'p2'].map(d.words)
+    await d.list(/tool/)
+    await d.sees('p2', /^blog$/)
+    await sleep(450) // the list itself takes presses by now
+    d.put('terminals.json', { terminals: [asking('shop', 1, 'Small'), ...others, tool('working', '1')] })
+    await d.sees('p0', /^shop$/)
+    d.tap('p0') // meant for tool
     await sleep(300)
-    assert.match(d.words('p4'), /1\/3/)
+    assert.deepEqual(names(), ['shop', 'tool', 'blog'])
+    d.put('terminals.json', { terminals: [session('shop', 'idle', 1), ...others, tool('done', '1')] })
+    await d.sees('p0', /^✓ tool$/)
+    assert.deepEqual(names(), ['✓ tool', 'shop', 'blog'])
+    d.put('terminals.json', { terminals: [session('shop', 'idle', 1), ...others, tool('done', '2')] }) // looked at in Herdr
+    await d.sees('p0', /^shop$/)
+    assert.deepEqual(names(), ['shop', 'blog', 'docs'])
+    d.tap('p4')
+    await d.sees('p2', /^tool$/)
+    d.put('terminals.json', { terminals: [...others, tool('done', '2')] }) // five fit on one page
+    await d.sees('p4', /^tool$/)
+    assert.deepEqual(names(), ['blog', 'docs', 'wiki'])
   })
 
   test('goes back from the texts to the list and to the own deck, where the sessions key works as before', async t => {
@@ -408,9 +456,9 @@ describe('flows', { concurrency: true }, () => {
     await d.press('p0')
     await d.logged(1)
     assert.deepEqual(d.log(), [['keys', 'addr-shop', '1']])
-    await d.sees('p0', /^blog$|^shop$/)
+    await d.sees('p0', /^blog$/) // the next one that asks, before shop, which works now
     await d.sees('p5', /^Zurück$/)
-    await d.press('p1')
+    await d.press('p0')
     await d.sees('p0', /Large/)
     d.put('terminals.json', { terminals: [session('shop', 'idle', 1), session('blog', 'idle', 2)] })
     await d.sees('p1', /^blog$/)

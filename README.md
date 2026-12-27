@@ -101,13 +101,13 @@ The page is made for the Stream Deck Mini. The Stream Deck app asks once whether
 
 Shows how many sessions are open. Press it for the list (Stream Deck Mini only; on other devices the key opens Herdr).
 
-- **List:** one key per session, in the colors of Herdr, except that finished is green. The creature stays with its session, and no page shows the same one twice. The list is sorted each time you open it:
+- **List:** one key per session, in the colors of Herdr, except that finished is green. The creature stays with its session, and no page shows the same one twice. The list always shows the current state and stays sorted while it is open:
   1. **Red:** needs you, for a question, a login or after an error.
   2. **Green with `✓`:** has finished since you last looked.
   3. **Yellow:** works.
   4. **Gray:** rests.
-- **Up to five sessions** fit on one page. With more there are three per page, and the lower row turns the page (“‹” on the first page leads to the last one). “Zurück” is always the lower right key.
-- **Press a session** to get your texts, one key each. A text is typed into the session and submitted; if the session still works, it reads it when it can. After that the list comes back.
+- **Up to five sessions** fit on one page. With more there are three per page, and the lower row turns the page (left on the first page leads to the last one). The squares below the arrows show which page you are on. “Zurück” is always the lower right key.
+- **Press a session** to get your texts, one key each. A text is typed into the session and submitted; if the session still works, it reads it when it can. After that the first page of the list comes back, with whoever needs you next in front.
 - **A session that asks** opens its answer page instead, one that needs a login opens Herdr.
 - **“Stopp”** is always the last key and interrupts the session, like Esc.
 

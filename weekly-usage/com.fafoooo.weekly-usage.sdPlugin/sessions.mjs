@@ -181,12 +181,32 @@ ${tear === undefined ? '' : `<path fill="#9fd4ff" d="${pixels([[6 + tear / 2, 3,
 const caption = (text, color) => fitted(text, { top: 114, height: 28, sizes: [22, 18, 15], color })
 
 export const OPTION = '#2c2c2e'
-export const bar = text => `<rect y="114" width="144" height="30" fill="#000" fill-opacity="0.8"/>${label(text, 72, 136, 20, '#fff')}`
+const bar = (text, x = 72) => `<rect y="114" width="144" height="30" fill="#000" fill-opacity="0.8"/>${label(text, x, 136, 20, '#fff')}`
+
+const BACK = `
+...#.......
+..##.......
+.#########.
+###########
+.###.....##
+..##.....##
+...#.....##
+.........##
+...########
+...#######.`
+
+// Pixel art with its upper left corner at x, y.
+export const icon = (art, x, y, size) => `<path fill="#fff" shape-rendering="crispEdges" d="${art.trim().split('\n').flatMap((row, i) =>
+  [...row.matchAll(/#+/g)].map(({ 0: { length }, index }) =>
+    `M${x + index * size} ${y + i * size}h${length * size}v${size}h${-length * size}z`)).join('')}"/>`
+
+export const backBar = () => bar('Zurück', 85) + icon(BACK, 17, 119, 2)
+export const backKey = () => key({ back: OPTION }, icon(BACK, 39, 34, 6) + label('Zurück', 72, 128, 20, '#fff'))
 
 // ask: { session, menu } or null while there is nothing to show; slot: 0–5 from top left to bottom right.
 // Answers from the first key on, the question across the rest of the lower row.
 export function pageImage(slot, ask, more) {
-  if (!ask) return key({ back: '#000' }, slot === 5 ? bar('Zurück') : '')
+  if (!ask) return slot === 5 ? backKey() : key({ back: '#000' }, '')
   const { session, menu } = ask
   const count = menu?.options.length ?? 0
   const first = count > 3 ? 4 : 3
@@ -195,10 +215,10 @@ export function pageImage(slot, ask, more) {
     const text = menu?.question || session.status.msg?.replace(/^answer: /, '') || 'Antwort in Herdr'
     const waiting = more > 0 ? `+${more} warten` : ''
     const head = { [first]: project(session), 5: count > 4 ? 'mehr in Herdr' : waiting }[slot] ?? ''
-    const foot = { 4: menu?.submit ? 'Senden ↵' : 'Herdr ↗', 5: 'Zurück' }[slot]
+    const foot = { 4: bar(menu?.submit ? 'Senden ↵' : 'Herdr ↗'), 5: backBar() }[slot] ?? ''
     return key(COLORS.asking, fitted(head, { top: 2, height: 22, sizes: [17], color })
       + fitted(text, { top: 24, height: 90, sizes: [32, 28, 25, 22, 19], color, index: slot - first, count: 6 - first })
-      + (foot ? bar(foot) : ''))
+      + foot)
   }
   const option = menu?.options[slot]
   if (!option) return key({ back: '#000' }, '')
