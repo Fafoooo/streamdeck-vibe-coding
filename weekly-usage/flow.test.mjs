@@ -70,6 +70,47 @@ setTimeout(() => {
   process.exitCode = exit
 }, args[0] === 'do' ? delay : 0)`
 
+// Vowen as `vowen` shows it. vowen.json: { notesSession, down }, behaviour.json: { vowen: { exit, keep, delay,
+// statusDelay, stdout } }: the exit code of a `notes` command, whether it changes nothing, the time it and `status`
+// take, and what `status` prints instead. Every `status` leaves a mark in `asked` when it begins.
+const VOWEN = `
+const fs = require('node:fs')
+const file = name => process.env.HOME + '/' + name
+const read = name => JSON.parse(fs.readFileSync(file(name), 'utf8'))
+const args = process.argv.slice(2)
+const { exit = 0, keep, delay = 0, statusDelay = 0, stdout } = read('behaviour.json').vowen ?? {}
+const { notesSession = null, down } = read('vowen.json')
+if (args[0] === 'status') {
+  fs.appendFileSync(file('asked'), '.')
+  setTimeout(() => {
+    if (args.join(' ') !== 'status --json --no-launch') process.exitCode = 1
+    else if (down) process.exitCode = 3
+    else process.stdout.write(stdout ?? JSON.stringify({ recording: false, notesSession }))
+  }, statusDelay)
+} else {
+  fs.appendFileSync(file('log'), JSON.stringify(['vowen', ...args]) + '\\n')
+  setTimeout(() => {
+    const { notesSession: note = null, down } = read('vowen.json')
+    const [group, verb] = args
+    const now = Date.now()
+    const next = {
+      start: () => !note && { startedAt: now, paused: false, pausedAt: null, pausedMs: 0 },
+      pause: () => note && { ...note, paused: true, pausedAt: now },
+      resume: () => note && { ...note, paused: false, pausedAt: null, pausedMs: note.pausedMs + now - (note.pausedAt ?? now) },
+      stop: () => note && null,
+    }[verb]?.()
+    if (down && verb !== 'start') process.exitCode = 3
+    else if (group !== 'notes' || next === undefined || (verb === 'start' ? !next : !note)) process.exitCode = 1
+    else {
+      if (!keep) {
+        fs.writeFileSync(file('vowen.tmp'), JSON.stringify({ notesSession: next }))
+        fs.renameSync(file('vowen.tmp'), file('vowen.json'))
+      }
+      process.exitCode = exit
+    }
+  }, delay)
+}`
+
 const session = (name, state = 'idle', age = 0, extra) => ({
   address: `addr-${name}`, state: 'live', status: { state }, status_ms: 1_000_000 - age, created_ms: age, turn: 1,
   labels: { where: `${name} / 1` }, cwd: `/home/me/${name}`, ...extra,
@@ -87,21 +128,30 @@ async function until(check, what, ms = 5000) {
   }
 }
 
-async function deck(t, terminals, { texts = TEXTS, type = 1 } = {}) {
+// The own deck: action, context, slot. Contexts that start with "p" are those of the bundled page.
+const OWN = [['team', 't', 0], ['sessions', 's', 1], ['start', 'n', 2], ['record', 'r', 5]]
+
+async function deck(t, terminals, { texts = TEXTS, type = 1, own = OWN } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'deck-')))
   const bin = join(home, '.local/bin')
   mkdirSync(bin, { recursive: true })
   symlinkSync(process.execPath, join(bin, 'node')) // a shebang cannot hold a path with spaces
   writeFileSync(join(bin, 'hc'), `#!${bin}/node\n${HC}`)
-  writeFileSync(join(bin, 'open'), '#!/bin/sh\necho \'["open"]\' >> "$HOME/log"\n') // never the real app
+  // Never the real app. Only Vowen is told apart.
+  writeFileSync(join(bin, 'open'), `#!/bin/sh
+if [ "$2" = com.vowen.app ]; then echo '["open","-b","com.vowen.app"]'; else echo '["open"]'; fi >> "$HOME/log"
+`)
+  writeFileSync(join(bin, 'vowen'), `#!${bin}/node\n${VOWEN}`) // never the real one
+  writeFileSync(join(bin, 'codex'), '#!/bin/sh\necho . >> "$HOME/codex"\n') // never the real one
   writeFileSync(join(bin, 'herdr-app'), `#!${bin}/node\n${APP}`) // never the real one either
-  for (const name of ['hc', 'open', 'herdr-app']) chmodSync(join(bin, name), 0o755)
+  for (const name of ['hc', 'open', 'herdr-app', 'vowen', 'codex']) chmodSync(join(bin, name), 0o755)
   const put = (name, value) => {
     writeFileSync(join(home, `${name}.tmp`), JSON.stringify(value))
     renameSync(join(home, `${name}.tmp`), join(home, name))
   }
   put('terminals.json', { terminals })
   put('behaviour.json', {})
+  put('vowen.json', {})
 
   const images = new Map() // context -> SVG on that key
   const switches = []
@@ -113,14 +163,19 @@ async function deck(t, terminals, { texts = TEXTS, type = 1 } = {}) {
     const body = Buffer.from(JSON.stringify(message))
     socket.write(Buffer.concat([Buffer.from([0x81, 126, body.length >> 8, body.length & 255]), body]))
   }
-  const where = (column, row) => ({ coordinates: { column, row }, settings: stored })
-  const own = [['team', 't', 0], ['sessions', 's', 1], ['start', 'n', 2]]
+  // The keys of the bundled page have no settings of their own.
+  const where = (name, slot) => ({ coordinates: { column: slot % 3, row: Math.floor(slot / 3) }, settings: name === 'page' ? {} : stored })
   const page = PAGE.map(slot => ['page', `p${slot}`, slot])
   const show = (list, event) => {
     for (const [name, context, slot] of list) {
       if (event === 'willDisappear') images.delete(context)
-      send({ event, action: `${UUID}.${name}`, context, device: 'D', payload: where(slot % 3, Math.floor(slot / 3)) })
+      send({ event, action: `${UUID}.${name}`, context, device: 'D', payload: where(name, slot) })
     }
+  }
+  const turn = () => {
+    onPage = !onPage
+    show(onPage ? own : page, 'willDisappear')
+    show(onPage ? page : own, 'willAppear')
   }
   const receive = message => {
     if (message.event === 'registerPlugin') show(own, 'willAppear')
@@ -131,10 +186,7 @@ async function deck(t, terminals, { texts = TEXTS, type = 1 } = {}) {
     }
     if (message.event === 'switchToProfile') {
       switches.push(message.payload.profile ?? 'own')
-      if (Boolean(message.payload.profile) === onPage) return
-      onPage = !onPage
-      show(onPage ? own : page, 'willDisappear')
-      show(onPage ? page : own, 'willAppear')
+      if (Boolean(message.payload.profile) !== onPage) turn()
     }
   }
 
@@ -180,6 +232,8 @@ async function deck(t, terminals, { texts = TEXTS, type = 1 } = {}) {
     put, switches, settings, words,
     image: context => images.get(context),
     errors: () => errors,
+    // Without what the usage key logs when it has nothing to read.
+    complaints: () => errors.replace(/^(Claude snapshot|Codex limits):.*\n/gm, ''),
     // The calls of `herdr-app`, and those of them that start something.
     app: () => self.log().filter(([command]) => command.startsWith('herdr-app')),
     starts: () => self.app().filter(([, command]) => command === 'do'),
@@ -211,11 +265,11 @@ async function deck(t, terminals, { texts = TEXTS, type = 1 } = {}) {
     // A key that is on the deck and has nothing written on it.
     empty: context => until(() => images.has(context) && !words(context), () => `${context} to be empty; ${dump()}`),
     logged: count => until(() => self.log().length >= count, () => `${count} calls, got ${JSON.stringify(self.log())}; ${dump()}`),
-    home: () => until(() => !onPage && images.has('s'), () => `the own deck; ${dump()}`),
+    home: () => until(() => !onPage && images.has(own[0][1]), () => `the own deck; ${dump()}`),
     // Presses at once. `press` first lets the plugin's settle time of 400 ms pass.
     tap: context => {
       const [name, , slot] = own.find(([, each]) => each === context) ?? ['page', context, Number(context[1])]
-      send({ event: 'keyDown', action: `${UUID}.${name}`, context, device: 'D', payload: where(slot % 3, Math.floor(slot / 3)) })
+      send({ event: 'keyDown', action: `${UUID}.${name}`, context, device: 'D', payload: where(name, slot) })
     },
     press: async context => {
       await sleep(450)
@@ -227,6 +281,41 @@ async function deck(t, terminals, { texts = TEXTS, type = 1 } = {}) {
       await self.press('t')
       await self.sees('p0', first)
       await self.sees('p5', /Zurück/)
+    },
+    // Changes Vowen "in the app": a recording that has been running for `ms`.
+    record: (ms = 5000, extra) => put('vowen.json', { notesSession: { startedAt: Date.now() - ms, paused: false, pausedAt: null, pausedMs: 0, ...extra } }),
+    // The `vowen notes` commands.
+    notes: () => self.log().filter(([command]) => command === 'vowen').map(([, ...args]) => args.join(' ')),
+    // How often Vowen was asked for its status, and Codex for its limits.
+    asked: () => existsSync(join(home, 'asked')) ? readFileSync(join(home, 'asked'), 'utf8').length : 0,
+    codex: () => existsSync(join(home, 'codex')) ? readFileSync(join(home, 'codex'), 'utf8').split('\n').length - 1 : 0,
+    nextStatus: () => {
+      const seen = self.asked()
+      return until(() => self.asked() > seen, 'a look at Vowen')
+    },
+    // The lower row of the recording page.
+    recording: async () => {
+      await self.sees('p3', /^(Pause|Weiter)$/)
+      await self.sees('p4', /^Stopp$/)
+      await self.sees('p5', /\d:\d\d.*Zurück/)
+    },
+    // From the own deck to the recording page, while Vowen records.
+    open: async () => {
+      self.record()
+      await self.sees('r', /\d:\d\d/)
+      await self.press('r')
+      await self.recording()
+    },
+    // The app switches back to the own profile by itself.
+    leave: () => turn(),
+    // The texts of the Team key are changed in the app, while it is on the deck.
+    edit: texts => {
+      stored = { texts }
+      send({ event: 'didReceiveSettings', action: `${UUID}.team`, context: 't', device: 'D', payload: where('team', 0) })
+    },
+    snapshot: percent => {
+      mkdirSync(join(home, '.claude/plugins/claude-hud'), { recursive: true })
+      put('.claude/plugins/claude-hud/usage.json', { seven_day: { used_percentage: percent, resets_at: new Date(Date.now() + 86_400_000).toISOString() }, updated_at: new Date().toISOString() })
     },
   }
   return self
@@ -730,5 +819,347 @@ describe('flows', { concurrency: true }, () => {
       assert.deepEqual(d.log(), [['open']])
       assert.deepEqual(d.switches, [])
     }
+  })
+
+  // --- Aufnahme ----------------------------------------------------------------------------------
+
+  test('starts a recording, one at a time, and opens its page', async t => {
+    const d = await deck(t, [session('shop')])
+    d.put('vowen.json', { down: true }) // the app is not running: start brings it up
+    await d.sees('r', /^Aufnahme$/)
+    const first = d.image('r')
+    await until(() => d.image('r') !== first, 'the record key to move')
+    d.put('behaviour.json', { vowen: { delay: 1500 } })
+    d.tap('r')
+    await d.sees('r', /startet …/)
+    d.tap('r')
+    await d.recording()
+    await d.sees('p0', /1 Session/)
+    await sleep(300)
+    assert.deepEqual(d.notes(), ['notes start'])
+    assert.deepEqual(d.switches, ['answers'])
+    assert.equal(d.complaints(), '') // a status that fails is not logged
+  })
+
+  test('says when a start fails, and believes the status over the exit code', async t => {
+    const d = await deck(t, [])
+    d.put('behaviour.json', { vowen: { exit: 1, keep: true } })
+    await d.sees('r', /^Aufnahme$/)
+    d.tap('r')
+    await d.sees('r', /nicht gestartet/)
+    const failed = Date.now()
+    await d.sees('r', /^Aufnahme$/)
+    assert.ok(Date.now() - failed > 1500, 'shown for two seconds')
+    assert.ok(d.errors(), 'the reason on stderr')
+    assert.deepEqual(d.switches, [])
+    d.put('behaviour.json', { vowen: { exit: 1 } }) // fails, but records
+    d.tap('r')
+    await d.recording()
+    assert.deepEqual(d.notes(), ['notes start', 'notes start'])
+  })
+
+  test('takes no status for the state after a command that was asked for before it ended', async t => {
+    const d = await deck(t, [])
+    d.put('behaviour.json', { vowen: { statusDelay: 800 } })
+    await d.sees('r', /^Aufnahme$/)
+    await d.nextStatus()
+    d.tap('r') // this status is still under way and knows of no recording
+    await d.recording()
+    await sleep(450)
+    await d.nextStatus()
+    d.tap('p3') // this one knows of no pause
+    await d.sees('p3', /^Weiter$/)
+    for (const end = Date.now() + 2000; Date.now() < end; await sleep(20)) assert.equal(d.words('p3'), 'Weiter')
+    assert.deepEqual(d.notes(), ['notes start', 'notes pause'])
+  })
+
+  test('leaves the deck alone when the key is gone before the start has ended', async t => {
+    const d = await deck(t, [session('shop')])
+    d.put('behaviour.json', { vowen: { delay: 2000 } })
+    await d.sees('r', /^Aufnahme$/)
+    d.tap('r')
+    await d.sees('r', /startet …/)
+    await d.list(/shop/)
+    await sleep(3500)
+    assert.deepEqual(d.notes(), ['notes start'])
+    assert.match(d.words('p0'), /^shop$/)
+    assert.deepEqual(d.switches, ['answers'])
+  })
+
+  test('shows what happens in the app, opens no page by itself and closes it when the recording ends', async t => {
+    const d = await deck(t, [])
+    d.put('behaviour.json', { vowen: { stdout: 'not json' } })
+    d.record()
+    await d.sees('r', /^Aufnahme$/)
+    await sleep(1300)
+    assert.equal(d.words('r'), 'Aufnahme')
+    assert.equal(d.complaints(), '')
+    d.put('behaviour.json', {})
+    d.record(65_000)
+    await d.sees('r', /^● 1:0\d$/)
+    const at = Date.now()
+    d.record(65_000, { paused: true, pausedAt: at, pausedMs: 30_000 })
+    await d.sees('r', /^0:3[45]$/)
+    await sleep(1300)
+    assert.match(d.words('r'), /^0:3[45]$/) // the time stands still
+    d.put('vowen.json', {})
+    await d.sees('r', /^Aufnahme$/)
+    assert.deepEqual(d.switches, [])
+
+    await d.open()
+    d.record(5000, { paused: true, pausedAt: Date.now() })
+    await d.sees('p3', /^Weiter$/)
+    d.put('vowen.json', {})
+    await d.home()
+    assert.deepEqual(d.switches, ['answers', 'own'])
+    await d.open()
+    d.put('vowen.json', { down: true }) // the app has quit
+    await d.home()
+    assert.deepEqual(d.switches, ['answers', 'own', 'answers', 'own'])
+    assert.deepEqual(d.notes(), [])
+    assert.equal(d.complaints(), '')
+  })
+
+  test('pauses and resumes, one command at a time, and goes back while the recording goes on', async t => {
+    const d = await deck(t, [])
+    d.record(65_000)
+    await d.sees('r', /1:0\d/)
+    await d.press('r')
+    await d.recording()
+    d.tap('p3') // too soon after the page appeared
+    d.tap('p4')
+    await sleep(300)
+    assert.deepEqual(d.notes(), [])
+    assert.equal(d.words('p4'), 'Stopp')
+    const shown = d.words('p5')
+    assert.match(shown, /^1:\d\d Zurück$/)
+    await until(() => d.words('p5') !== shown, 'the time to run')
+    d.put('behaviour.json', { vowen: { delay: 1500 } })
+    await d.press('p3')
+    d.tap('p3') // while the command is under way
+    d.tap('p4')
+    await sleep(200)
+    assert.equal(d.words('p4'), 'Stopp')
+    await d.sees('p3', /^Weiter$/)
+    assert.deepEqual(d.notes(), ['notes pause'])
+    d.put('behaviour.json', {})
+    await d.press('p3')
+    await d.sees('p3', /^Pause$/)
+    d.put('behaviour.json', { vowen: { delay: 2000 } })
+    await d.press('p3')
+    d.tap('p5') // always works
+    await d.home()
+    await d.sees('r', /^1:\d\d$/) // paused meanwhile
+    d.put('behaviour.json', {})
+    await sleep(1300)
+    assert.deepEqual(d.switches, ['answers', 'own'])
+    await d.press('r')
+    await d.recording()
+    assert.deepEqual(d.switches, ['answers', 'own', 'answers'])
+    assert.deepEqual(d.notes(), ['notes pause', 'notes resume', 'notes pause'])
+  })
+
+  test('stops only on the second press of Stopp', async t => {
+    const d = await deck(t, [])
+    await d.open()
+    await d.press('p4')
+    await d.sees('p4', /Nochmal drücken/)
+    await d.press('p3') // another press disarms
+    await d.sees('p4', /^Stopp$/)
+    await d.sees('p3', /^Weiter$/)
+    await d.press('p4')
+    await d.sees('p4', /Nochmal drücken/)
+    await sleep(3200) // too late for the second press
+    await d.sees('p4', /^Stopp$/)
+    d.tap('p4')
+    await d.sees('p4', /Nochmal drücken/)
+    await sleep(200)
+    assert.deepEqual(d.notes(), ['notes pause'])
+    d.put('behaviour.json', { vowen: { delay: 1000 } })
+    d.tap('p4') // at once: the second press is not delayed
+    await d.sees('p4', /stoppt …/)
+    d.tap('p4')
+    d.tap('p3')
+    await d.home()
+    await d.sees('r', /^Aufnahme$/)
+    assert.deepEqual(d.notes(), ['notes pause', 'notes stop'])
+    assert.deepEqual(d.switches, ['answers', 'own'])
+  })
+
+  test('keeps the page usable when a stop fails or does not end the recording', async t => {
+    const d = await deck(t, [])
+    await d.open()
+    const stop = async () => {
+      await d.press('p4')
+      await d.sees('p4', /Nochmal drücken/)
+      d.tap('p4')
+    }
+    d.put('behaviour.json', { vowen: { exit: 1, keep: true, delay: 500 } })
+    await stop()
+    await d.sees('p4', /stoppt …/)
+    await d.sees('p4', /^Stopp$/)
+    d.put('behaviour.json', { vowen: { keep: true } }) // done, says Vowen, and records on
+    await stop()
+    await d.sees('p4', /stoppt …/)
+    await sleep(3000)
+    assert.match(d.words('p4'), /stoppt …/)
+    await d.sees('p4', /^Stopp$/, 10_000)
+    assert.deepEqual(d.switches, ['answers'])
+    d.put('behaviour.json', {})
+    await d.press('p3')
+    await d.sees('p3', /^Weiter$/)
+    assert.deepEqual(d.notes(), ['notes stop', 'notes stop', 'notes pause'])
+  })
+
+  test('opens Vowen instead of the page on other devices', async t => {
+    const d = await deck(t, [], { type: 0 })
+    await d.sees('r', /^Aufnahme$/)
+    d.tap('r')
+    await d.sees('r', /\d:\d\d/)
+    await sleep(300)
+    assert.deepEqual(d.log(), [['vowen', 'notes', 'start']])
+    d.tap('r')
+    await d.logged(2)
+    assert.deepEqual(d.log()[1], ['open', '-b', 'com.vowen.app'])
+    assert.deepEqual(d.switches, [])
+  })
+
+  test('mirrors the upper row, with its empty places, and keeps the usage fresh', async t => {
+    const d = await deck(t, [], { own: [['key', 'u', 0], ['record', 'r', 2], ['team', 't', 4]] })
+    d.snapshot(12)
+    d.record()
+    await d.sees('u', /Claude 12/)
+    await d.sees('r', /\d:\d\d/)
+    await d.press('r')
+    await d.recording()
+    await d.sees('p0', /Claude 12.*Codex/)
+    await d.empty('p1')
+    await d.sees('p2', /^● \d:\d\d$/)
+    d.snapshot(34)
+    await d.sees('p0', /Claude 34/)
+    const asked = d.codex()
+    await d.press('p0')
+    await until(() => d.codex() > asked, 'Codex to be asked again')
+    await d.press('p1')
+    await sleep(300)
+    assert.deepEqual(d.log(), [])
+    assert.deepEqual(d.switches, ['answers'])
+    await d.press('p2') // the record key works like Zurück
+    await d.home()
+    assert.deepEqual(d.notes(), [])
+    assert.deepEqual(d.switches, ['answers', 'own'])
+  })
+
+  test('opens the pages of the upper keys and comes back from them to the recording page', async t => {
+    const d = await deck(t, [session('shop')])
+    d.project('blog', 1)
+    await d.sees('t', /1 Session/)
+    d.edit('Neu | ein neuer Text')
+    await d.open()
+    await d.sees('p0', /1 Session/)
+    await d.sees('p2', /Neue Session/)
+    await d.press('p1') // nobody asks
+    await d.logged(1)
+    assert.deepEqual(d.log(), [['open']])
+    await d.recording()
+
+    await d.press('p0')
+    await d.sees('p0', /^shop$/)
+    await d.press('p0')
+    await d.sees('p0', /^Neu$/)
+    d.tap('p5')
+    await d.sees('p0', /^shop$/)
+    d.tap('p5')
+    await d.recording()
+
+    await d.press('p2')
+    await d.sees('p0', /blog/)
+    d.tap('p5')
+    await d.recording()
+    await d.press('p2')
+    await d.sees('p0', /blog/)
+    await d.press('p0') // a started session
+    await d.sees('p0', /läuft/)
+    await d.recording()
+    await d.sees('p0', /1 Session/)
+    assert.equal(d.starts().length, 1)
+
+    d.put('terminals.json', { terminals: [asking('shop', 1, 'Small')] })
+    await d.sees('p1', /shop/)
+    await d.press('p1')
+    await d.sees('p0', /Small/)
+    d.tap('p5')
+    await d.recording()
+    await d.press('p1')
+    await d.sees('p0', /Small/)
+    d.put('terminals.json', { terminals: [session('shop')] }) // the last question ends
+    await d.recording()
+    assert.deepEqual(d.switches, ['answers'])
+  })
+
+  test('ignores a second press on an upper key that would press the page it opened', async t => {
+    const d = await deck(t, [asking('shop', 1, 'Small')])
+    d.project('blog', 1)
+    await d.open()
+    await d.sees('p1', /shop/)
+    await sleep(1300) // the question has been known for a while
+    for (const [key, first] of [['p1', /Small/], ['p0', /^shop$/], ['p2', /blog/]]) {
+      await d.press(key)
+      await d.sees('p0', first)
+      d.tap('p0') // at once
+      await sleep(300)
+      assert.match(d.words('p0'), first)
+      assert.deepEqual(d.notes(), [])
+      assert.deepEqual(d.log(), [])
+      d.tap('p5')
+      await d.recording()
+    }
+  })
+
+  test('keeps the recording page whatever Herdr and its sessions do', async t => {
+    const d = await deck(t, [session('shop')])
+    await d.open()
+    for (const state of [{ terminals: [asking('shop', 1, 'Small')] }, { terminals: [session('shop')] }, { terminals: [], down: true }]) {
+      d.put('terminals.json', state)
+      await sleep(1300) // one look at Herdr
+      await d.recording()
+      assert.deepEqual(d.switches, ['answers'])
+    }
+    await d.press('p3') // Vowen does not need Herdr
+    await d.sees('p3', /^Weiter$/)
+    d.put('terminals.json', { terminals: [session('shop')] })
+    await d.sees('p0', /1 Session/)
+    await d.press('p0')
+    await d.sees('p0', /^shop$/)
+    d.put('terminals.json', { terminals: [], down: true }) // the list gives up
+    await d.recording()
+    assert.deepEqual(d.switches, ['answers'])
+  })
+
+  test('leaves the open page when the recording ends meanwhile, and goes back to the own deck from it', async t => {
+    const d = await deck(t, [session('shop')])
+    await d.open()
+    await d.press('p0')
+    await d.sees('p0', /^shop$/)
+    d.put('vowen.json', {})
+    await sleep(2500) // two looks at Vowen
+    assert.match(d.words('p0'), /^shop$/)
+    assert.deepEqual(d.switches, ['answers'])
+    d.tap('p5')
+    await d.home()
+    assert.deepEqual(d.switches, ['answers', 'own'])
+  })
+
+  test('forgets the recording page when the app switches the profile', async t => {
+    const d = await deck(t, [])
+    await d.open()
+    d.leave()
+    await d.home()
+    await sleep(1300)
+    d.put('vowen.json', {})
+    await d.sees('r', /^Aufnahme$/)
+    assert.deepEqual(d.switches, ['answers'])
+    await d.open()
+    assert.deepEqual(d.switches, ['answers', 'answers'])
   })
 })
