@@ -15,7 +15,7 @@ const texts = svg => [...svg.matchAll(/<text[^>]*>([^<]*)</g)]
   .map(([, text]) => text.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))
 const words = svg => texts(svg).join(' ')
 const back = svg => svg.match(/<rect[^>]*width="144" height="144"[^>]*fill="([^"]+)"/)[1]
-const GREEN = '#3b6551', RESTING = '#33383f', ORANGE = '#f3bd6c', RED = '#8a3333', OFFLINE = '#48484a', OPTION = '#2c2c2e', BLACK = '#000'
+const GREEN = '#3b6551', RESTING = '#3a3d42', YELLOW = '#9a7d22', ORANGE = '#f3bd6c', RED = '#8a3333', OFFLINE = '#48484a', OPTION = '#2c2c2e', BLACK = '#000'
 
 const entry = (label, text = label, confirm = false) => ({ label, text, confirm })
 const DEFAULTS = [
@@ -54,12 +54,12 @@ test('takes the live sessions with a status, oldest first', () => {
   assert.equal(crew[0].session, list[3])
 })
 
-test('gives every session a mood and marks unseen results', () => {
+test('gives every session a mood, unseen results their own', () => {
   const statuses = [{ state: 'error' }, { state: 'blocked', kind: 'auth' }, { state: 'blocked', kind: 'question' }, { state: 'working' }, { state: 'done' }, { state: 'idle' }]
   const crew = roster(statuses.map((status, i) => session(i + 1, { status })), new Map())
   assert.deepEqual(crew.map(member => member.mood), ['failed', 'failed', 'asking', 'working', 'resting', 'resting'])
   const done = (n, seen) => session(n, { status: { state: 'done' }, turn: 3, labels: { where: 'shop / 1', 'herdr.seen': seen } })
-  assert.deepEqual(roster([done(1, '2'), done(2, '3'), session(3, { turn: 9 })], new Map()).map(member => member.unseen), [true, false, false])
+  assert.deepEqual(roster([done(1, '2'), done(2, '3'), session(3, { turn: 9 })], new Map()).map(member => member.mood), ['done', 'resting', 'working'])
 })
 
 test('numbers only the sessions that share a project', () => {
@@ -79,10 +79,11 @@ test('dresses up to 16 sessions differently and keeps their costumes', () => {
   assert.equal(roster([...without, session(17), session(18)], worn).at(-1).costume, costumes[0])
 })
 
-test('lists asking first, then failed, then the latest', () => {
+test('lists asking first, then failed, finished, working and resting, the latest first', () => {
   const status = [{ state: 'working' }, { state: 'blocked', kind: 'question' }, { state: 'error' }, { state: 'done' }, { state: 'blocked', kind: 'permission' }, { state: 'blocked', kind: 'auth' }]
-  const crew = roster(status.map((each, i) => session(i + 1, { status: each })), new Map())
-  assert.deepEqual(ranked(crew), ['a5', 'a2', 'a6', 'a3', 'a4', 'a1'])
+  const finished = session(7, { status: { state: 'done' }, turn: 2, labels: { where: 'shop / 1', 'herdr.seen': '1' } })
+  const crew = roster([...status.map((each, i) => session(i + 1, { status: each })), session(8), finished], new Map())
+  assert.deepEqual(ranked(crew), ['a5', 'a2', 'a6', 'a3', 'a7', 'a8', 'a1', 'a4'])
 })
 
 test('shows five on one page and three per page beyond that', () => {
@@ -130,14 +131,16 @@ test('draws the list with a session per key and the way back', () => {
   const statuses = [{ state: 'working' }, { state: 'idle' }, { state: 'blocked' }, { state: 'error' }]
   const items = roster(statuses.map((status, i) => session(i + 1, { status })), new Map())
   const key = slot => listImage(slot, { items, page: 0, pages: 1 }, 0)
-  assert.deepEqual([0, 1, 2, 3].map(slot => back(key(slot))), [GREEN, RESTING, ORANGE, RED])
+  assert.deepEqual([0, 1, 2, 3].map(slot => back(key(slot))), [YELLOW, RESTING, RED, RED])
   assert.deepEqual([0, 1, 2, 3].map(slot => words(key(slot))), ['shop1', 'shop2', 'shop3', 'shop4'])
   assert.doesNotMatch(key(4), /<text/)
   assert.equal(back(key(4)), BLACK)
   assert.equal(back(key(5)), BLACK)
   assert.match(words(key(5)), /Zurück/)
   const [unseen] = roster([session(1, { status: { state: 'done' }, turn: 2, labels: { where: 'shop / 1', 'herdr.seen': '1' } })], new Map())
-  assert.match(words(listImage(0, { items: [unseen, null], page: 0, pages: 1 }, 0)), /✓/)
+  const finished = listImage(0, { items: [unseen, null], page: 0, pages: 1 }, 0)
+  assert.match(words(finished), /✓/)
+  assert.equal(back(finished), GREEN)
   assert.doesNotMatch(listImage(1, { items: [unseen, null], page: 0, pages: 1 }, 0), /<text/)
 })
 
@@ -170,7 +173,7 @@ test('draws the texts, the arrows and the session', () => {
   assert.match(words(textsKey(4)), /›.*1\/3/)
   assert.match(words(textsKey(5)), /blog.*Zurück/)
   assert.equal(back(textsKey(5)), RESTING)
-  assert.equal(back(textsKey(5, { member: member('blocked') })), ORANGE)
+  assert.equal(back(textsKey(5, { member: member('blocked') })), RED)
   assert.match(words(textsKey(1, {}, DEFAULTS, 2)), /Push & Merge.*2× drücken/)
   assert.doesNotMatch(words(textsKey(0, {}, DEFAULTS, 2)), /2×/)
   assert.doesNotMatch(textsKey(1, {}, DEFAULTS.slice(0, 6), 2), /<text/)

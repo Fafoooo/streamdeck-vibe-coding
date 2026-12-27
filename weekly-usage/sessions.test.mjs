@@ -147,6 +147,7 @@ test('draws options as escaped text that fits', () => {
   assert.match(image, /&#60;b&#62; &#38; long/)
   assert.match(image, /…/)
   assert.doesNotMatch(pageImage(1, { session: asks, menu }, 0), /<text/)
+  assert.match(pageImage(3, { session: { ...asks, labels: { where: 'my-production-api / 1' } }, menu }, 0), />my-producti/)
   assert.match(pageImage(4, { session: asks, menu }, 0), /Herdr/)
   assert.match(pageImage(4, { session: asks, menu: { ...menu, submit: ['enter'] } }, 0), /Senden/)
 })

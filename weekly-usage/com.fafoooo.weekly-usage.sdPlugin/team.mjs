@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { costumes, figure, WIDTH } from './figures.mjs'
 import { bar, COLORS, fitted, key, label, liveSessions, mood, OPTION, project, unseen } from './sessions.mjs'
 
@@ -40,12 +41,12 @@ export function roster(terminals, worn) {
     }
     const number = session.labels?.where?.match(/ \/ (\d+)$/)?.[1]
     const name = number && names.indexOf(names[i]) !== names.lastIndexOf(names[i]) ? `${names[i]} ${number}` : names[i]
-    return { address, name, costume: worn.get(address), mood: mood(session), unseen: unseen(session), session }
+    return { address, name, costume: worn.get(address), mood: unseen(session) ? 'done' : mood(session), session }
   })
 }
 
 export function ranked(crew) {
-  const priority = { asking: 0, failed: 1, working: 2, resting: 2 }
+  const priority = { asking: 0, failed: 1, done: 2, working: 3, resting: 4 } // like Herdr
   return crew.toSorted((a, b) => priority[a.mood] - priority[b.mood] || b.session.status_ms - a.session.status_ms)
     .map(({ address }) => address)
 }
@@ -81,8 +82,8 @@ export const textsPage = (texts, page) => pageOf([...texts, STOP], page)
 const GROUND = 102
 const TEAM_COLOR = { back: '#2b3a4d', text: '#fff' }
 const MOODS = {
-  working: COLORS.fine, resting: { back: '#33383f', text: '#fff' },
-  asking: COLORS.asking, failed: COLORS.failed,
+  asking: COLORS.failed, failed: COLORS.failed, done: COLORS.fine,
+  working: { back: '#9a7d22', text: '#fff' }, resting: { back: '#3a3d42', text: '#fff' },
 }
 const BLACK = { back: '#000' }
 const HOP = [
@@ -113,7 +114,8 @@ function ask(frame) {
 }
 
 const sad = frame => ({ eyes: 'sad', stretch: breathe(frame) })
-const POSES = { working: work, resting: rest, asking: ask, failed: sad }
+const wave = frame => ({ hands: Math.floor(frame / 4) % 2, stretch: breathe(frame) })
+const POSES = { asking: ask, failed: sad, done: wave, working: work, resting: rest }
 
 function creature(costume, { x = 0, lift = 0, ...pose }, frame, ground = GROUND, scale = 1) {
   const feet = ground - lift * scale
@@ -145,7 +147,7 @@ export function listImage(slot, { items, page, pages }, frame) {
   const colors = MOODS[member.mood]
   const pose = POSES[member.mood](frame, slot)
   return key(colors, creature(member.costume, pose, frame)
-    + (member.unseen ? label('✓', 14, 24, 20, colors.text) : '')
+    + (member.mood === 'done' ? label('✓', 14, 24, 20, colors.text) : '')
     + fitted(member.name, { top: 107, height: 37, sizes: [22, 18, 16], color: colors.text }))
 }
 
@@ -167,7 +169,7 @@ export function textsImage(slot, { items, page, pages }, { member, armed, sent }
   const colors = entry.stop
     ? member.mood === 'working' ? COLORS.failed : { back: '#000', text: '#999' }
     : entry === armed ? COLORS.asking : { back: OPTION, text: '#fff' }
-  if (sent?.entry === entry) {
+  if (isDeepStrictEqual(sent?.entry, entry)) {
     const [text, stop, feedback = colors] = SENT[sent.state]
     return key(feedback, label(entry.stop ? stop : text, 72, 80, 18, feedback.text))
   }

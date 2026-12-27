@@ -66,7 +66,7 @@ socket.onmessage = ({ data }) => {
     refreshCodex()
   } else {
     if (event === 'keyDown' && action === SESSIONS) openPage(device)
-    if (event === 'keyDown' && action === TEAM) openTeam(device, payload.settings?.texts)
+    if (event === 'keyDown' && action === TEAM) openTeam(context, device, payload.settings?.texts)
     if (event === 'keyDown' && action === PAGE) pressPage(keys.get(context)?.slot, device)
     drawSessions()
     refreshSessions()
@@ -97,6 +97,7 @@ let terminals
 let view
 let crew
 const worn = new Map()
+const sending = new Map() // address -> the send under way, also after its page is left
 let ask = null // The question selected by the Sessions key.
 let page = { kind: 'answer' }
 let frame = 0
@@ -196,9 +197,10 @@ function openPage(device) {
   } else openHerdr()
 }
 
-async function openTeam(device, texts) {
+async function openTeam(context, device, texts) {
   if (devices.get(device) !== MINI) return openHerdr()
   await refreshSessions()
+  if (!keys.has(context)) return // the profile has changed meanwhile
   if (!crew?.length) return openHerdr()
   showList({ device, order: ranked(crew), index: 0, texts: readTexts(texts) })
   switchTo(device, { profile: 'answers' })
@@ -254,7 +256,7 @@ function pressList(slot) {
   const since = Date.now()
   page = mood === 'asking'
     ? { kind: 'answer', list, address, since, ask: null }
-    : { kind: 'texts', list, address, since, contents: textsPage(list.texts, 0), armed: null, sent: null }
+    : { kind: 'texts', list, address, since, contents: textsPage(list.texts, 0), armed: null, sent: sending.get(address) ?? null }
 }
 
 const armedEntry = ({ armed }) => armed && Date.now() < armed.until ? armed.entry : null
@@ -277,19 +279,22 @@ function pressTexts(slot) {
 
 async function sendEntry(current, entry) {
   const { address } = current
-  current.sent = { entry, state: 'busy' }
+  const sent = { entry, state: 'busy' }
+  current.sent = sent
+  sending.set(address, sent)
   const args = entry.stop ? ['interrupt', address, '--timeout', '4', '--json'] : ['send', address, '--', entry.text]
   const ok = await run('hc', args, { env, timeout: 70_000 }).then(
     ({ stdout }) => !entry.stop || stopped(stdout),
     () => false,
   )
-  if (current !== page) return
-  current.sent.state = ok ? 'ok' : 'failed'
+  sending.delete(address)
+  sent.state = ok ? 'ok' : 'failed'
+  if (page.sent !== sent) return
   drawPages()
   await sleep(ok ? 1000 : 2000)
-  if (current !== page) return
-  if (ok) showList(current.list)
-  else current.sent = null
+  if (page.sent !== sent) return
+  if (ok) showList(page.list)
+  else page.sent = null
   drawPages()
 }
 

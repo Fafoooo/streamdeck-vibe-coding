@@ -27,7 +27,7 @@
 </style>
 <label for="texts">Texte (eine Taste pro Zeile)</label>
 <textarea id="texts" rows="14" aria-describedby="hint"></textarea>
-<p id="hint">Beschriftung | Text, der gesendet wird. Ein ! davor: erst beim zweiten Drücken senden. Alles löschen und neu öffnen: Standardtexte.</p>
+<p id="hint">Beschriftung | Text, der gesendet wird. Ein ! davor: erst beim zweiten Drücken senden. Feld leer: Es gelten die Standardtexte.</p>
 <script>
   window.connectElgatoStreamDeckSocket = (port, uuid, event, info, actionInfo) => {
     const field = document.getElementById('texts')

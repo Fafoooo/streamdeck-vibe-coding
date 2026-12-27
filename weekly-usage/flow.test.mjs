@@ -293,6 +293,37 @@ describe('flows', { concurrency: true }, () => {
     assert.equal(d.log().length, 1)
   })
 
+  test('does not send twice when the page is opened again during a send', async t => {
+    const d = await deck(t, [session('shop')])
+    d.put('behaviour.json', { delay: 5000 })
+    await d.list(/shop/)
+    await d.press('p0')
+    await d.sees('p0', /Hallo/)
+    await d.press('p0')
+    await d.sees('p0', /sende …/)
+    d.tap('p5')
+    await d.sees('p0', /^shop$/)
+    d.tap('p5')
+    await d.home()
+    await d.list(/shop/) // all the way out and in again
+    await d.press('p0')
+    await d.sees('p0', /sende …/)
+    await d.press('p0')
+    await d.sees('p0', /✓ gesendet/, 8000)
+    assert.equal(d.log().length, 1)
+    await d.sees('p0', /^shop$/)
+  })
+
+  test('ignores a second press meant for the list', async t => {
+    const d = await deck(t, [session('shop')])
+    await d.list(/shop/)
+    await d.press('p0')
+    await d.sees('p0', /Hallo/)
+    d.tap('p0')
+    await sleep(300)
+    assert.deepEqual(d.log(), [])
+  })
+
   test('turns the pages of seven sessions and keeps their places', async t => {
     const names = ['shop', 'blog', 'docs', 'wiki', 'mail', 'play', 'tool']
     const all = names.map((name, i) => session(name, 'idle', i + 1))

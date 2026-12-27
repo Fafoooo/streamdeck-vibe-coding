@@ -224,7 +224,7 @@ export function fitted(text, { top, height, sizes, color, index = 0, count = 1 }
     const lineHeight = size * 1.12
     const room = Math.floor(height / lineHeight) * count
     const isLast = size === sizes.at(-1)
-    let lines = wrap(text, perLine, isLast)
+    let lines = wrap(text, perLine, isLast, room > 1)
     if (!isLast && (lines.length > room || lines.some(line => line.length > perLine))) continue
     if (lines.length > room) lines = [...lines.slice(0, room - 1), `${lines[room - 1].slice(0, perLine - 1)}…`]
     const each = Math.ceil(lines.length / count)
@@ -233,11 +233,12 @@ export function fitted(text, { top, height, sizes, color, index = 0, count = 1 }
   }
 }
 
-function wrap(text, perLine, breakWords) {
+function wrap(text, perLine, breakWords, atHyphens) {
   const lines = ['']
+  const hyphen = atHyphens ? `.{1,${perLine - 1}}[-_]|` : ''
   for (const word of text.split(/\s+/)) {
     // The whole rest if it fits, else up to a hyphen, else wherever the line ends.
-    const pieces = breakWords ? word.match(new RegExp(`.{1,${perLine}}$|.{1,${perLine - 1}}[-_]|.{1,${perLine}}`, 'gu')) ?? [] : [word]
+    const pieces = breakWords ? word.match(new RegExp(`.{1,${perLine}}$|${hyphen}.{1,${perLine}}`, 'gu')) ?? [] : [word]
     for (const piece of pieces) {
       const joined = lines.at(-1) ? `${lines.at(-1)} ${piece}` : piece
       if (joined.length <= perLine) lines[lines.length - 1] = joined

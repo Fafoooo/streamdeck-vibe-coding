@@ -101,13 +101,17 @@ The page is made for the Stream Deck Mini. The Stream Deck app asks once whether
 
 Shows how many sessions are open. Press it for the list (Stream Deck Mini only; on other devices the key opens Herdr).
 
-- **List:** one key per session, waiting ones first, then the most recent. The creature stays with its session, and no page shows the same one twice. Green works, dark rests, orange asks, red needs help; `✓` has finished since you last looked.
+- **List:** one key per session, in the colors of Herdr, except that finished is green. The creature stays with its session, and no page shows the same one twice. The list is sorted each time you open it:
+  1. **Red:** needs you, for a question, a login or after an error.
+  2. **Green with `✓`:** has finished since you last looked.
+  3. **Yellow:** works.
+  4. **Gray:** rests.
 - **Up to five sessions** fit on one page. With more there are three per page, and the lower row turns the page (“‹” on the first page leads to the last one). “Zurück” is always the lower right key.
 - **Press a session** to get your texts, one key each. A text is typed into the session and submitted; if the session still works, it reads it when it can. After that the list comes back.
 - **A session that asks** opens its answer page instead, one that needs a login opens Herdr.
 - **“Stopp”** is always the last key and interrupts the session, like Esc.
 
-“nicht gesendet” means that Herdr refused the text, for example because the session has just asked something, or because there is an unfinished draft in its prompt.
+“nicht gesendet” means that Herdr did not confirm the text, for example because the session has just asked something, or because there is an unfinished draft in its prompt.
 
 ### Your own texts
 
@@ -118,7 +122,7 @@ Weiter | mach weiter, wo du aufgehört hast
 ! Push & Merge | push es und merge es nach main
 ```
 
-Left of the `|` is what the key shows, right of it what the session gets. A `!` in front asks for a second press within three seconds. Changes count from the next press on the Team key. Clear the field and open it again to get the default texts back.
+Left of the `|` is what the key shows, right of it what the session gets. A `!` in front asks for a second press within three seconds. Changes count from the next press on the Team key. Clear the field to get the default texts back; they show up in it after the next press on the Team key.
 
 ## Development
 
