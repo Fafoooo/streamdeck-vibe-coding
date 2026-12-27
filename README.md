@@ -122,7 +122,7 @@ Weiter | mach weiter, wo du aufgehört hast
 ! Push & Merge | push es und merge es nach main
 ```
 
-Left of the `|` is what the key shows, right of it what the session gets. A `!` in front asks for a second press within three seconds. Changes count from the next press on the Team key. Clear the field to get the default texts back; they show up in it after the next press on the Team key.
+Left of the `|` is what the key shows, right of it what the session gets. A `!` in front asks for a second press within three seconds. Changes count from the next press on the Team key. Clear the field to get the default texts back; they show up in it when the key next appears on the deck.
 
 ## Development
 

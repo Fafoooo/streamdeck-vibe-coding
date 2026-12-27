@@ -254,9 +254,12 @@ function pressList(slot) {
   const { address, mood, session } = member
   if (session.status.kind === 'auth') return openHerdr()
   const since = Date.now()
+  const sent = sending.get(address) ?? null
+  // Opens on the page of the text that is under way; -1 is the last page, where Stopp is.
+  const first = sent ? Math.floor(list.texts.findIndex(({ text }) => text === sent.entry.text) / 3) : 0
   page = mood === 'asking'
     ? { kind: 'answer', list, address, since, ask: null }
-    : { kind: 'texts', list, address, since, contents: textsPage(list.texts, 0), armed: null, sent: sending.get(address) ?? null }
+    : { kind: 'texts', list, address, since, contents: textsPage(list.texts, first), armed: null, sent }
 }
 
 const armedEntry = ({ armed }) => armed && Date.now() < armed.until ? armed.entry : null

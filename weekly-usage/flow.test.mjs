@@ -314,6 +314,23 @@ describe('flows', { concurrency: true }, () => {
     await d.sees('p0', /^shop$/)
   })
 
+  test('opens the texts on the page of the one under way', async t => {
+    const d = await deck(t, [session('shop')], { texts: ['Eins', 'Zwei', 'Drei', 'Vier', 'Acht', 'Zehn'].map(word => `${word} | ${word}`).join('\n') })
+    d.put('behaviour.json', { delay: 3000 })
+    await d.list(/shop/)
+    await d.press('p0')
+    await d.sees('p0', /Eins/)
+    await d.press('p4')
+    await d.sees('p0', /Vier/)
+    await d.press('p0')
+    await d.sees('p0', /sende …/)
+    d.tap('p5')
+    await d.sees('p0', /^shop$/)
+    await d.press('p0')
+    await d.sees('p1', /Acht/)
+    await d.sees('p0', /sende …/)
+  })
+
   test('ignores a second press meant for the list', async t => {
     const d = await deck(t, [session('shop')])
     await d.list(/shop/)
