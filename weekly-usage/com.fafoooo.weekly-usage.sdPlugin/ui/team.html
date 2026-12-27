@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<title>Team</title>
+<style>
+  body {
+    background: #2d2d2d;
+    color: #eee;
+    font: 13px system-ui, sans-serif;
+    margin: 12px;
+  }
+  textarea {
+    box-sizing: border-box;
+    width: 100%;
+    background: #202020;
+    color: inherit;
+    border: 1px solid #666;
+    border-radius: 4px;
+    margin-top: 6px;
+    padding: 6px;
+    font: inherit;
+    resize: vertical;
+  }
+  p {
+    margin: 6px 0 0;
+  }
+</style>
+<label for="texts">Texte (eine Taste pro Zeile)</label>
+<textarea id="texts" rows="14" aria-describedby="hint"></textarea>
+<p id="hint">Beschriftung | Text, der gesendet wird. Ein ! davor: erst beim zweiten Drücken senden. Alles löschen und neu öffnen: Standardtexte.</p>
+<script>
+  window.connectElgatoStreamDeckSocket = (port, uuid, event, info, actionInfo) => {
+    const field = document.getElementById('texts')
+    field.value = JSON.parse(actionInfo).payload.settings.texts ?? ''
+    const socket = new WebSocket(`ws://127.0.0.1:${port}`)
+    const send = message => socket.send(JSON.stringify(message))
+    socket.onopen = () => send({ event, uuid })
+    socket.onmessage = ({ data }) => {
+      const { event, payload } = JSON.parse(data)
+      if (event === 'didReceiveSettings' && document.activeElement !== field) field.value = payload.settings.texts ?? ''
+    }
+    field.oninput = () => send({ event: 'setSettings', context: uuid, payload: { texts: field.value } })
+  }
+</script>
+</html>

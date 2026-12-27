@@ -1,19 +1,31 @@
 // Pure part of the sessions key and its answer page: Herdr terminals and screens in, menus and SVG out.
 
 const failed = ({ status }) => status.state === 'error' || status.kind === 'auth'
+const asking = session => session.status.state === 'blocked' && !failed(session)
+const working = ({ status }) => status.state === 'working'
+export const liveSessions = terminals => terminals.filter(({ state, status }) => state === 'live' && status?.state)
+
+// Herdr labels a terminal with the last turn that was looked at in the app.
+export const unseen = ({ status, turn, labels }) => status.state === 'done' && turn > Number(labels?.['herdr.seen'])
+
+export function mood(session) {
+  if (failed(session)) return 'failed'
+  if (asking(session)) return 'asking'
+  return working(session) ? 'working' : 'resting'
+}
 
 export function overview(terminals) {
-  const sessions = terminals
-    .filter(({ state, status }) => state === 'live' && status?.state)
-    .sort((a, b) => a.status_ms - b.status_ms)
+  const sessions = liveSessions(terminals).sort((a, b) => a.status_ms - b.status_ms)
   return {
-    asking: sessions.filter(session => session.status.state === 'blocked' && !failed(session)),
+    asking: sessions.filter(asking),
     failed: sessions.filter(failed),
-    working: sessions.filter(({ status }) => status.state === 'working').length,
-    // Herdr labels a terminal with the last turn that was looked at in the app.
-    done: sessions.filter(({ status, turn, labels }) => status.state === 'done' && turn > Number(labels?.['herdr.seen'])).length,
+    working: sessions.filter(working).length,
+    done: sessions.filter(unseen).length,
   }
 }
+
+export const justFinished = (terminals, now) => liveSessions(terminals)
+  .some(({ status, status_ms }) => status.state === 'done' && now - status_ms < 3000)
 
 const CURSOR = /^\s*[❯›]\s+/
 const NUMBERED = /^\s*(?:[❯›]\s+)?(\d)\.\s+(.+)$/
@@ -101,7 +113,7 @@ export const project = ({ labels, cwd }) => labels?.where?.split(' / ')[0] ?? cw
 
 const PIXEL = 6
 const GROUND = 108 // y of the floor the creature stands on
-const COLORS = {
+export const COLORS = {
   fine: { back: '#3b6551', text: '#fff' },
   asking: { back: '#f3bd6c', text: '#2b1d0e' },
   failed: { back: '#8a3333', text: '#fff' },
@@ -129,7 +141,7 @@ function hop(step, height) {
 }
 
 // view: result of overview(), or null while Herdr cannot be reached.
-export function sessionsImage(view, frame) {
+export function sessionsImage(view, frame, cheer = false) {
   if (!view) return key(COLORS.offline, creature('failed', { legs: 1 }) + caption('kein Herdr', COLORS.offline.text))
   const { asking, failed, working, done } = view
   const more = list => (list.length > 1 ? `+${list.length - 1}` : '')
@@ -144,9 +156,13 @@ export function sessionsImage(view, frame) {
     const reason = failed[0].status.kind === 'auth' ? 'Login' : 'Fehler'
     return scene('failed', { ...hop(slow, 3), tear: slow % 6 }, project(failed[0]), `${reason} ${more(failed)}`, light)
   }
-  const pose = working ? hop(frame, 14) : hop(slow, 6)
-  return scene('fine', pose, working ? `${working} aktiv` : 'Pause', done ? `✓ ${done}` : '')
+  const pose = cheer ? hop(frame, 28) : working ? hop(frame, 14) : hop(slow, 6)
+  return scene('fine', pose, working ? `${working} aktiv` : 'Pause', done ? `✓ ${done}` : '', cheer ? confetti(frame) : '')
 }
+
+const confetti = frame => ['#f7c948', '#ef7297', '#8fd6e8', '#b8dd79'].map((color, i) =>
+  [0, 1, 2].map(n => `<rect x="${8 + (i * 43 + n * 24) % 126}" y="${(frame * 7 + i * 13 + n * 31) % 102}" width="6" height="6" fill="${color}"/>`).join('')
+).join('')
 
 function scene(mood, pose, text, top, light = '') {
   const { text: color } = COLORS[mood]
@@ -164,12 +180,12 @@ ${tear === undefined ? '' : `<path fill="#9fd4ff" d="${pixels([[6 + tear / 2, 3,
 
 const caption = (text, color) => fitted(text, { top: 114, height: 28, sizes: [22, 18, 15], color })
 
-const OPTION = '#2c2c2e'
+export const OPTION = '#2c2c2e'
+export const bar = text => `<rect y="114" width="144" height="30" fill="#000" fill-opacity="0.8"/>${label(text, 72, 136, 20, '#fff')}`
 
 // ask: { session, menu } or null while there is nothing to show; slot: 0–5 from top left to bottom right.
 // Answers from the first key on, the question across the rest of the lower row.
 export function pageImage(slot, ask, more) {
-  const bar = text => `<rect y="114" width="144" height="30" fill="#000" fill-opacity="0.8"/>${label(text, 72, 136, 20, '#fff')}`
   if (!ask) return key({ back: '#000' }, slot === 5 ? bar('Zurück') : '')
   const { session, menu } = ask
   const count = menu?.options.length ?? 0
@@ -191,18 +207,18 @@ export function pageImage(slot, ask, more) {
     mark + fitted(option.label, { top: mark ? 34 : 8, height: mark ? 102 : 128, sizes: [32, 26, 22, 18], color: '#fff' }))
 }
 
-const key = ({ back }, content) => `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+export const key = ({ back }, content) => `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
 <rect width="144" height="144" fill="${back}"/>${content}
 </svg>`
 
-const label = (text, x, y, size, color) => text &&
+export const label = (text, x, y, size, color) => text &&
   `<text x="${x}" y="${y}" font-family="Helvetica, Arial, sans-serif" font-weight="bold" font-size="${size}" text-anchor="middle" fill="${color}">${escape(text)}</text>`
 
 const escape = text => text.toWellFormed().replace(/[\x00-\x1f]/g, ' ').replace(/[&<>]/g, c => `&#${c.charCodeAt()};`)
 
 // Text in the biggest size that fits the area, cut off with "…" if even the smallest does not.
 // With `count` keys next to each other, the part of the text for the key at `index`.
-function fitted(text, { top, height, sizes, color, index = 0, count = 1 }) {
+export function fitted(text, { top, height, sizes, color, index = 0, count = 1 }) {
   for (const size of sizes) {
     const perLine = Math.floor(134 / (size * 0.58))
     const lineHeight = size * 1.12
@@ -220,7 +236,8 @@ function fitted(text, { top, height, sizes, color, index = 0, count = 1 }) {
 function wrap(text, perLine, breakWords) {
   const lines = ['']
   for (const word of text.split(/\s+/)) {
-    const pieces = breakWords ? word.match(new RegExp(`.{1,${perLine}}`, 'gu')) ?? [] : [word]
+    // The whole rest if it fits, else up to a hyphen, else wherever the line ends.
+    const pieces = breakWords ? word.match(new RegExp(`.{1,${perLine}}$|.{1,${perLine - 1}}[-_]|.{1,${perLine}}`, 'gu')) ?? [] : [word]
     for (const piece of pieces) {
       const joined = lines.at(-1) ? `${lines.at(-1)} ${piece}` : piece
       if (joined.length <= perLine) lines[lines.length - 1] = joined

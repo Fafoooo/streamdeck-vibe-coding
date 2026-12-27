@@ -4,7 +4,7 @@
   "Name": "Vibe Coding",
   "Version": "1.0.0.0",
   "Author": "Fafoooo",
-  "Description": "Weekly Claude and Codex usage, and the state of all sessions with their questions.",
+  "Description": "Track weekly Claude and Codex usage, answer questions, and send ready-made texts to open sessions.",
   "URL": "https://github.com/Fafoooo/streamdeck-vibe-coding",
   "Category": "Vibe Coding",
   "CategoryIcon": "imgs/icon",
@@ -32,6 +32,16 @@
       "Controllers": ["Keypad"],
       "UserTitleEnabled": false,
       "States": [{ "Image": "imgs/sessions-key" }]
+    },
+    {
+      "UUID": "com.fafoooo.weekly-usage.team",
+      "Name": "Team",
+      "Tooltip": "All open sessions. Press one to send it a ready-made text.",
+      "PropertyInspectorPath": "ui/team.html",
+      "Icon": "imgs/team",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/team-key" }]
     },
     {
       "UUID": "com.fafoooo.weekly-usage.page",

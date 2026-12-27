@@ -1,18 +1,20 @@
 // Stream Deck entry file.
 // Usage key: snapshot file written by the claude-hud status line, and `codex app-server`.
-// Sessions key and its answer page: the terminals of Herdr. Nothing here touches a login token.
-import { spawn } from 'node:child_process'
+// Sessions and Team share a page for the terminals of Herdr.
+import { execFile, spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { isDeepStrictEqual } from 'node:util'
+import { isDeepStrictEqual, promisify } from 'node:util'
 import { herdr } from './herdr.mjs'
-import { overview, pageImage, readMenu, sessionsImage } from './sessions.mjs'
+import { justFinished, overview, pageImage, readMenu, sessionsImage } from './sessions.mjs'
+import { listImage, listPage, ranked, readTexts, roster, teamImage, TEXTS, textsImage, textsPage } from './team.mjs'
 import { claudeReading, codexReading, keyImage, newest } from './usage.mjs'
 
 const USAGE = 'com.fafoooo.weekly-usage.key'
 const SESSIONS = 'com.fafoooo.weekly-usage.sessions'
+const TEAM = 'com.fafoooo.weekly-usage.team'
 const PAGE = 'com.fafoooo.weekly-usage.page'
 const MINI = 1 // device type the bundled answer page is made for
 
@@ -20,6 +22,7 @@ const SNAPSHOT = join(homedir(), '.claude/plugins/claude-hud/usage.json')
 // The Stream Deck app starts plugins with a bare PATH.
 const PATH = [join(homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].join(':')
 const env = { ...process.env, PATH }
+const run = promisify(execFile)
 const CLAUDE_EVERY_MS = 1000 // often enough to see the write of every open session
 const CODEX_EVERY_MS = 5 * 60_000
 const CODEX_TIMEOUT_MS = 20_000
@@ -40,11 +43,21 @@ socket.onclose = () => process.exit()
 socket.onmessage = ({ data }) => {
   const { event, action, context, device, deviceInfo, payload } = JSON.parse(data)
   if (event === 'deviceDidConnect') devices.set(device, deviceInfo.type)
-  if (event === 'willDisappear') keys.delete(context)
+  if (event === 'willDisappear') {
+    keys.delete(context)
+    if (action === PAGE && page.list?.device === device
+      && ![...keys.values()].some(key => key.action === PAGE && key.device === device)) page = { kind: 'answer' }
+  }
   if (event === 'willAppear') {
     const { column, row } = payload.coordinates ?? {}
     keys.set(context, { action, device, slot: row * 3 + column })
-    if (action === PAGE && ask) ask.since = Date.now()
+    if (action === PAGE) {
+      if (page.list) page.since = Date.now()
+      else if (ask) ask.since = Date.now()
+    }
+    if (action === TEAM && !payload.settings?.texts?.trim()) {
+      send({ event: 'setSettings', context, payload: { texts: TEXTS } })
+    }
   }
   if (event !== 'willAppear' && event !== 'keyDown') return
   if (action === USAGE) {
@@ -53,6 +66,7 @@ socket.onmessage = ({ data }) => {
     refreshCodex()
   } else {
     if (event === 'keyDown' && action === SESSIONS) openPage(device)
+    if (event === 'keyDown' && action === TEAM) openTeam(device, payload.settings?.texts)
     if (event === 'keyDown' && action === PAGE) pressPage(keys.get(context)?.slot, device)
     drawSessions()
     refreshSessions()
@@ -63,7 +77,8 @@ setInterval(refreshCodex, CODEX_EVERY_MS)
 setInterval(refreshSessions, SESSIONS_EVERY_MS)
 setInterval(() => {
   frame++
-  drawSessions()
+  drawSessionKey()
+  if (frame % 2 === 0) drawPages()
 }, FRAME_MS)
 
 function draw(action, svg) {
@@ -76,40 +91,97 @@ function draw(action, svg) {
   }
 }
 
-// --- Sessions key and answer page --------------------------------------------------------------
+// --- Sessions and Team -------------------------------------------------------------------------
 
-let view // overview() of the last look at Herdr, null while it cannot be reached
-let ask = null // session on the answer page: { session, menu, since }
+let terminals
+let view
+let crew
+const worn = new Map()
+let ask = null // The question selected by the Sessions key.
+let page = { kind: 'answer' }
 let frame = 0
-let looking = false
+let looking
 let answering = false
 
 function drawSessions() {
-  if (view === undefined) return
-  draw(SESSIONS, () => sessionsImage(view, frame))
-  draw(PAGE, slot => pageImage(slot, answering ? null : ask, view ? view.asking.length - 1 : 0))
+  drawSessionKey()
+  drawPages()
 }
 
-async function refreshSessions() {
-  if (looking || answering || !(visible(SESSIONS) || visible(PAGE))) return
-  looking = true
+function drawSessionKey() {
+  if (view === undefined) return
+  const cheer = view && justFinished(terminals, Date.now())
+  draw(SESSIONS, () => sessionsImage(view, frame, cheer))
+}
+
+function drawPages() {
+  if (view === undefined) return
+  const step = Math.floor(frame / 2)
+  draw(TEAM, () => teamImage(crew, step))
+  if (page.kind === 'list') {
+    const contents = listing(page.list)
+    draw(PAGE, slot => listImage(slot, contents, step))
+  } else if (page.kind === 'texts') {
+    const member = memberOf(page)
+    const { contents, sent } = page
+    draw(PAGE, slot => textsImage(slot, contents, { member, armed: armedEntry(page), sent }, step))
+  } else {
+    const shown = page.list ? page.ask : ask
+    draw(PAGE, slot => pageImage(slot, answering ? null : shown, view ? view.asking.length - 1 : 0))
+  }
+}
+
+function refreshSessions() {
+  if (answering || !(visible(SESSIONS) || visible(TEAM) || visible(PAGE))) return
+  looking ??= pollSessions().finally(() => { looking = null })
+  return looking
+}
+
+async function pollSessions() {
   try {
-    view = await look()
-    const session = view.asking.find(({ address }) => address === ask?.session.address) ?? view.asking[0]
-    const next = session && { session, menu: await menuOf(session) }
-    ask = next ? { ...next, since: isSame(next, ask) ? ask.since : Date.now() } : null
+    terminals = await listTerminals()
+    view = overview(terminals)
+    crew = roster(terminals, worn)
+    if (page.list) {
+      const { order } = page.list
+      for (const { address } of crew) if (!order.includes(address)) order.push(address)
+      if (page.kind === 'texts' && !memberOf(page)) showList(page.list)
+    }
+    if (page.kind === 'answer') await refreshAsk(page)
   } catch (error) {
     console.error('Herdr:', error.message)
-    view = ask = null
+    view = crew = ask = null
+    if (page.list) closePage(page.list.device)
   }
-  looking = false
   drawSessions()
-  if (!view || ask) return
+  if (!view || ask || page.list) return
   const pages = [...keys.values()].filter(key => key.action === PAGE)
   for (const device of new Set(pages.map(key => key.device))) closePage(device)
 }
 
-const look = async () => overview((await herdr('terminal.list', {}, env)).terminals)
+async function refreshAsk(current) {
+  const previous = current.list ? current.ask : ask
+  const address = current.list ? current.address : previous?.session.address
+  const selected = view.asking.find(session => session.address === address)
+  const session = current.list ? selected : selected ?? view.asking[0]
+  if (current.list && !session) return showList(current.list)
+  let menu = null
+  if (session) {
+    try {
+      menu = await menuOf(session)
+    } catch (error) {
+      if (!current.list) throw error
+      console.error('Herdr:', error.message)
+    }
+  }
+  if (current !== page) return
+  const next = session && { session, menu }
+  const shown = next ? { ...next, since: isSame(next, previous) ? previous.since : Date.now() } : null
+  if (current.list) current.ask = shown
+  else ask = shown
+}
+
+const listTerminals = async () => (await herdr('terminal.list', {}, env)).terminals
 const menuOf = async ({ address, status }) =>
   readMenu((await herdr('terminal.read', { terminal: address }, env)).text, status)
 
@@ -118,31 +190,125 @@ const isSame = (a, b) => isDeepStrictEqual(identity(a), identity(b))
 const identity = ask => ask && [ask.session.address, ask.session.status, ask.session.status_ms, ask.menu]
 
 function openPage(device) {
-  if (ask && devices.get(device) === MINI) switchTo(device, { profile: 'answers' })
-  else openHerdr()
+  if (ask && devices.get(device) === MINI) {
+    if (page.list) page = { kind: 'answer' }
+    switchTo(device, { profile: 'answers' })
+  } else openHerdr()
 }
 
-const closePage = device => switchTo(device, {})
+async function openTeam(device, texts) {
+  if (devices.get(device) !== MINI) return openHerdr()
+  await refreshSessions()
+  if (!crew?.length) return openHerdr()
+  showList({ device, order: ranked(crew), index: 0, texts: readTexts(texts) })
+  switchTo(device, { profile: 'answers' })
+}
+
+function closePage(device) {
+  if (page.list?.device === device) page = { kind: 'answer' }
+  // The old contexts are still registered until Stream Deck reports the profile change.
+  for (const [context, key] of keys) {
+    if (key.action === PAGE && key.device === device) keys.delete(context)
+  }
+  switchTo(device, {})
+}
+
 const switchTo = (device, payload) =>
   send({ event: 'switchToProfile', context: argument('-pluginUUID'), device, payload })
 
 const openHerdr = () => spawn('open', ['-b', 'dev.herdr.app'], { stdio: 'ignore' }).on('error', console.error)
 
 function pressPage(slot, device) {
-  if (slot === 5) return closePage(device)
-  const { menu } = ask ?? {}
+  if (slot === 5) {
+    if (page.list && page.kind !== 'list') return showList(page.list)
+    return closePage(device)
+  }
+  if (page.kind === 'list') return pressList(slot)
+  if (page.kind === 'texts') return pressTexts(slot)
+  if (page.list && settling(page)) return
+  const shown = page.list ? page.ask : ask
+  const { menu } = shown ?? {}
   if (slot === 4 && !menu?.submit) return openHerdr()
   const presses = slot === 4 ? menu.submit : menu?.options[slot]?.keys
-  if (presses && !answering && Date.now() - ask.since > SETTLE_MS) answer(ask, presses)
+  if (presses && !answering && !settling(shown)) answer(shown, presses)
+}
+
+const settling = ({ since }) => Date.now() - since <= SETTLE_MS
+const listing = ({ order, index }) => listPage(crew, order, index)
+const memberOf = ({ address }) => crew.find(member => member.address === address)
+const showList = list => { page = { kind: 'list', list, since: Date.now() } }
+const arrow = (slot, pages) => pages > 1 && (slot === 3 || slot === 4)
+
+function pressList(slot) {
+  const { list } = page
+  const { items, page: index, pages } = listing(list)
+  if (arrow(slot, pages)) {
+    list.index = (index + (slot === 3 ? -1 : 1) + pages) % pages
+    page.since = Date.now()
+    return
+  }
+  const member = items[slot]
+  if (!member || settling(page)) return
+  const { address, mood, session } = member
+  if (session.status.kind === 'auth') return openHerdr()
+  const since = Date.now()
+  page = mood === 'asking'
+    ? { kind: 'answer', list, address, since, ask: null }
+    : { kind: 'texts', list, address, since, contents: textsPage(list.texts, 0), armed: null, sent: null }
+}
+
+const armedEntry = ({ armed }) => armed && Date.now() < armed.until ? armed.entry : null
+
+function pressTexts(slot) {
+  const { items, page: index, pages } = page.contents
+  const armed = armedEntry(page)
+  page.armed = null
+  if (arrow(slot, pages)) {
+    page.contents = textsPage(page.list.texts, index + (slot === 3 ? -1 : 1))
+    page.since = Date.now()
+    return
+  }
+  const entry = items[slot]
+  if (!entry || page.sent || (entry !== armed && settling(page))) return
+  if (entry.stop && memberOf(page).mood !== 'working') return
+  if (entry.confirm && entry !== armed) page.armed = { entry, until: Date.now() + 3000 }
+  else sendEntry(page, entry)
+}
+
+async function sendEntry(current, entry) {
+  const { address } = current
+  current.sent = { entry, state: 'busy' }
+  const args = entry.stop ? ['interrupt', address, '--timeout', '4', '--json'] : ['send', address, '--', entry.text]
+  const ok = await run('hc', args, { env, timeout: 70_000 }).then(
+    ({ stdout }) => !entry.stop || stopped(stdout),
+    () => false,
+  )
+  if (current !== page) return
+  current.sent.state = ok ? 'ok' : 'failed'
+  drawPages()
+  await sleep(ok ? 1000 : 2000)
+  if (current !== page) return
+  if (ok) showList(current.list)
+  else current.sent = null
+  drawPages()
+}
+
+function stopped(stdout) {
+  try {
+    return ['stopped', 'exited'].includes(JSON.parse(stdout).outcome)
+  } catch {
+    return false
+  }
 }
 
 async function stillAsks(shown) {
-  const session = (await look()).asking.find(({ address }) => address === shown.session.address)
+  const session = overview(await listTerminals()).asking.find(({ address }) => address === shown.session.address)
   return Boolean(session) && isSame({ session, menu: await menuOf(session) }, shown)
 }
 
 // Presses the keys only if the session still asks what was on the deck.
 async function answer(shown, presses) {
+  const current = page
   answering = true
   drawSessions()
   try {
@@ -154,7 +320,8 @@ async function answer(shown, presses) {
   } catch (error) {
     console.error('Answer:', error.message)
   }
-  ask = null
+  if (current.list) current.ask = null
+  else ask = null
   answering = false
   refreshSessions()
 }
