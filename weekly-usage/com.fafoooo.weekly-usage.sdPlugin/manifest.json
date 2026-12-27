@@ -27,7 +27,7 @@
     {
       "UUID": "com.fafoooo.weekly-usage.sessions",
       "Name": "Sessions",
-      "Tooltip": "Green: all fine. Orange: a session asks something. Red: login or error. Press to answer.",
+      "Tooltip": "Red: a session needs you. Green: one has finished. Yellow: working. Gray: at rest. Press to answer.",
       "Icon": "imgs/sessions",
       "Controllers": ["Keypad"],
       "UserTitleEnabled": false,

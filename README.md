@@ -6,12 +6,12 @@ Elgato Stream Deck plugins for working with AI coding agents. Plain Node modules
 |---|---|
 | [`weekly-usage`](weekly-usage/) | **Weekly usage:** one key with the weekly usage of Claude (top) and Codex (below)<br>**Sessions:** one key with the state of all running sessions; answers their questions from the deck<br>**Team:** all open sessions, each with its own creature; sends ready-made texts into any of them |
 
-![Top: the Sessions key in its three states. Below: the answer page for a question and for a multiple choice](weekly-usage/sessions.png)
+![Top: the Sessions key: a question, a login, finished, working and at rest. Below: the answer page for a question and for a multiple choice](weekly-usage/sessions.png)
 
 ![The Team key, its list of sessions and the texts for one of them](weekly-usage/team.png)
 
 > [!NOTE]
-> **This is vibe-coded.** AI coding agents wrote the code from my descriptions. It is made for my own desk and used on one setup: a Mac with a Stream Deck Mini. Questions from Codex and the red state are so far only tested with sample data. The Sessions and Team keys type into your agents, approvals and “push and merge” included, so have a look at the code before you rely on it.
+> **This is vibe-coded.** AI coding agents wrote the code from my descriptions. It is made for my own desk and used on one setup: a Mac with a Stream Deck Mini. Questions from Codex and the states for a login or an error are so far only tested with sample data. The Sessions and Team keys type into your agents, approvals and “push and merge” included, so have a look at the code before you rely on it.
 
 ## The setup
 
@@ -89,9 +89,14 @@ The file is only updated while a Claude Code session is open. After you switch t
 
 Shows every Claude Code and Codex session that runs in Herdr (the texts on the keys are in German).
 
-- **Green:** nobody needs you. Shows how many sessions work, and with `✓` how many have finished since you last looked. Press to open Herdr.
-- **Orange:** a session asks something. Shows its project. Press to open the answer page.
-- **Red:** a session needs a login or stopped with an error. The deck cannot solve that: press to open Herdr.
+The colors are the same as in the list of the Team key. The most urgent state wins:
+
+1. **Red:** a session needs you. With the squinting eyes it asks something: press to open the answer page. With the tear it needs a login or stopped with an error, which the deck cannot solve: press to open Herdr.
+2. **Green with `✓`:** this many sessions have finished since you last looked.
+3. **Yellow:** sessions work, nobody needs you.
+4. **Gray:** all sessions rest.
+
+In the last three states a press opens Herdr.
 
 The answer page has up to four answers and the question, which fills the rest of the lower row. The bar below it says what a press does: “Herdr ↗” opens Herdr, “Senden ↵” submits a multiple choice, “Zurück” goes back. After an answer the next waiting question follows, and the page closes once nobody asks any more. Answers that need typing are left out; further answers of a longer menu are only in Herdr (“mehr in Herdr”).
 

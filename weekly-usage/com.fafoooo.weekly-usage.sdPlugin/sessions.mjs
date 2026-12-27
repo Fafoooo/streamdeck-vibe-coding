@@ -117,6 +117,8 @@ export const COLORS = {
   fine: { back: '#3b6551', text: '#fff' },
   asking: { back: '#f3bd6c', text: '#2b1d0e' },
   failed: { back: '#8a3333', text: '#fff' },
+  working: { back: '#9a7d22', text: '#fff' },
+  resting: { back: '#3a3d42', text: '#fff' },
   offline: { back: '#48484a', text: '#fff' },
 }
 // Black pixels as [row, column, width] on the 16 × 10 grid of the creature.
@@ -148,33 +150,33 @@ export function sessionsImage(view, frame, cheer = false) {
   const slow = Math.floor(frame / 3)
   if (asking.length) {
     const arms = frame % 4 < 2 ? { left: 1, right: 5 } : { left: 5, right: 1 }
-    return scene('asking', { ...hop(frame, 8), ...arms }, project(asking[0]), more(asking))
+    return scene('asking', COLORS.failed, { ...hop(frame, 8), ...arms }, project(asking[0]), more(asking))
   }
   if (failed.length) {
     const glow = 0.05 * Math.abs(4 - (slow % 8))
     const light = `<rect width="144" height="144" fill="#ff6b5e" fill-opacity="${glow.toFixed(2)}"/>`
     const reason = failed[0].status.kind === 'auth' ? 'Login' : 'Fehler'
-    return scene('failed', { ...hop(slow, 3), tear: slow % 6 }, project(failed[0]), `${reason} ${more(failed)}`, light)
+    return scene('failed', COLORS.failed, { ...hop(slow, 3), tear: slow % 6 }, project(failed[0]), `${reason} ${more(failed)}`, light)
   }
   const pose = cheer ? hop(frame, 28) : working ? hop(frame, 14) : hop(slow, 6)
-  return scene('fine', pose, working ? `${working} aktiv` : 'Pause', done ? `✓ ${done}` : '', cheer ? confetti(frame) : '')
+  const colors = done || cheer ? COLORS.fine : working ? COLORS.working : COLORS.resting
+  return scene('fine', colors, pose, working ? `${working} aktiv` : 'Pause', done ? `✓ ${done}` : '', cheer ? confetti(frame) : '')
 }
 
 const confetti = frame => ['#f7c948', '#ef7297', '#8fd6e8', '#b8dd79'].map((color, i) =>
   [0, 1, 2].map(n => `<rect x="${8 + (i * 43 + n * 24) % 126}" y="${(frame * 7 + i * 13 + n * 31) % 102}" width="6" height="6" fill="${color}"/>`).join('')
 ).join('')
 
-function scene(mood, pose, text, top, light = '') {
-  const { text: color } = COLORS[mood]
-  return key(COLORS[mood], light + creature(mood, pose) + label(top.trim(), 72, 24, 20, color) + caption(text, color))
+function scene(face, colors, pose, text, top, light = '') {
+  return key(colors, light + creature(face, pose) + label(top.trim(), 72, 24, 20, colors.text) + caption(text, colors.text))
 }
 
-function creature(mood, { x = 0, lift = 0, legs = 2, left = 5, right = 5, tear }) {
+function creature(face, { x = 0, lift = 0, legs = 2, left = 5, right = 5, tear }) {
   const pixels = runs => runs.map(([row, column, width, height = 1]) =>
     `M${column * PIXEL} ${row * PIXEL}h${width * PIXEL}v${height * PIXEL}h${-width * PIXEL}z`).join('')
   const body = [[0, 2, 12, 8], [left, 0, 2, 2], [right, 14, 2, 2], ...[3, 5, 10, 12].map(column => [8, column, 1, legs])]
   return `<rect x="${36 + x + lift / 2}" y="${GROUND}" width="${72 - lift}" height="4" fill="#000" fill-opacity="0.2"/>
-<g transform="translate(${24 + x} ${GROUND - lift - (8 + legs) * PIXEL})"><path fill="#d97757" d="${pixels(body)}"/><path fill="#000" d="${pixels(FACES[mood])}"/>
+<g transform="translate(${24 + x} ${GROUND - lift - (8 + legs) * PIXEL})"><path fill="#d97757" d="${pixels(body)}"/><path fill="#000" d="${pixels(FACES[face])}"/>
 ${tear === undefined ? '' : `<path fill="#9fd4ff" d="${pixels([[6 + tear / 2, 3, 1]])}"/>`}</g>`
 }
 

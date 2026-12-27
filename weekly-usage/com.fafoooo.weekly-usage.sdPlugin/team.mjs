@@ -80,7 +80,7 @@ const GROUND = 102
 const TEAM_COLOR = { back: '#2b3a4d', text: '#fff' }
 const MOODS = {
   asking: COLORS.failed, failed: COLORS.failed, done: COLORS.fine,
-  working: { back: '#9a7d22', text: '#fff' }, resting: { back: '#3a3d42', text: '#fff' },
+  working: COLORS.working, resting: COLORS.resting,
 }
 const BLACK = { back: '#000' }
 const HOP = [

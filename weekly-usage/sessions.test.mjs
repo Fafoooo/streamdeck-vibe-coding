@@ -141,6 +141,18 @@ test('draws the most urgent state on the sessions key', () => {
   assert.match(sessionsImage(null, 0), /kein Herdr/)
 })
 
+test('has the colors of the team list on the sessions key', () => {
+  const calm = { asking: [], failed: [], working: 0, done: 0 }
+  const back = (view, cheer) => sessionsImage({ ...calm, ...view }, 0, cheer).match(/<rect width="144" height="144" fill="(.*?)"/)[1]
+  const RED = '#8a3333', GREEN = '#3b6551', YELLOW = '#9a7d22', GRAY = '#3a3d42'
+  assert.equal(back({ asking: [asks], done: 1, working: 1 }), RED)
+  assert.equal(back({ failed: [terminal({ state: 'error' })], done: 1, working: 1 }), RED)
+  assert.equal(back({ done: 1, working: 1 }), GREEN)
+  assert.equal(back({ working: 1 }), YELLOW)
+  assert.equal(back({}), GRAY)
+  assert.equal(back({ working: 1 }, true), GREEN)
+})
+
 test('draws options as escaped text that fits', () => {
   const menu = { question: 'Q', options: [{ label: `<b> & ${'long '.repeat(60)}`, keys: ['1'] }] }
   const image = pageImage(0, { session: asks, menu }, 0)
