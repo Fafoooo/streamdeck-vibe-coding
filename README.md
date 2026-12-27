@@ -154,7 +154,7 @@ Records a conversation as a meeting note in [Vowen](https://vowen.ai).
 - **Press** to start the note. If Vowen does not run, it is started first.
 - **While it records**, a Stream Deck Mini shows Pause (then “Weiter”), “Stopp” and the running time in its lower row. “Stopp” needs a second press within three seconds, so that you do not end a conversation by accident.
 - **The upper row stays** as it is, if keys of this plugin are there: you can answer a question or start a session during the recording and come back to it. Keys of other plugins are empty meanwhile, because a plugin can only change its own keys.
-- **“Zurück”** leads to your own keys. The recording goes on, the key stays red with the running time and opens the page again.
+- **“Zurück”** leads to your own keys. The recording goes on, the key stays red (gray while paused) with the running time and opens the page again.
 - A recording that you start, pause or end in Vowen shows up on the deck too.
 
 On other devices the key starts a recording and shows its time; a press during the recording opens Vowen.
