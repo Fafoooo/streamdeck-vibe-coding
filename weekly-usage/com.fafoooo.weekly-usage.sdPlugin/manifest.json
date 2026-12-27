@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "com.fafoooo.weekly-usage",
+  "Name": "Weekly Usage",
+  "Version": "1.0.0.0",
+  "Author": "Fafoooo",
+  "Description": "Weekly Claude and Codex usage on one key.",
+  "URL": "https://github.com/Fafoooo/streamdeck-vibe-coding",
+  "Category": "Weekly Usage",
+  "CategoryIcon": "imgs/icon",
+  "Icon": "imgs/plugin",
+  "CodePath": "plugin.mjs",
+  "SDKVersion": 2,
+  "Nodejs": { "Version": "24" },
+  "Software": { "MinimumVersion": "7.1" },
+  "OS": [{ "Platform": "mac", "MinimumVersion": "13" }],
+  "Actions": [
+    {
+      "UUID": "com.fafoooo.weekly-usage.key",
+      "Name": "Claude + Codex (weekly)",
+      "Tooltip": "Weekly usage: Claude on top, Codex below. Press to refresh.",
+      "Icon": "imgs/icon",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key" }]
+    }
+  ]
+}

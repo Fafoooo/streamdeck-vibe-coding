@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+<rect width="144" height="144" fill="#000"/>
+<text x="7" y="42" font-family="Helvetica, Arial, sans-serif" font-weight="bold" font-size="16" fill="#e08a6a">Claude</text>
+<text x="137" y="42" font-family="Helvetica, Arial, sans-serif" font-weight="bold" font-size="32" text-anchor="end" fill="#8e8e93">–</text>
+<rect x="7" y="51" width="130" height="11" rx="5" fill="#3a3a3c"/>
+<rect x="7" y="51" width="0" height="11" rx="5" fill="#8e8e93"/>
+<text x="7" y="112" font-family="Helvetica, Arial, sans-serif" font-weight="bold" font-size="16" fill="#8ab4ff">Codex</text>
+<text x="137" y="112" font-family="Helvetica, Arial, sans-serif" font-weight="bold" font-size="32" text-anchor="end" fill="#8e8e93">–</text>
+<rect x="7" y="121" width="130" height="11" rx="5" fill="#3a3a3c"/>
+<rect x="7" y="121" width="0" height="11" rx="5" fill="#8e8e93"/>
+</svg>
