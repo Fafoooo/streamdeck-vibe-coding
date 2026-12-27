@@ -397,6 +397,7 @@ describe('flows', { concurrency: true }, () => {
     const tool = (state, seen) => session('tool', state, 9, { turn: 2, labels: { where: 'tool / 1', 'herdr.seen': seen } })
     const d = await deck(t, [session('shop', 'idle', 1), ...others, tool('working', '1')])
     const names = () => ['p0', 'p1', 'p2'].map(d.words)
+    const shows = (...expected) => until(() => names().join() === expected.join(), () => `${expected}, got ${names()}`)
     await d.list(/tool/)
     await d.sees('p2', /^blog$/)
     await sleep(450) // the list itself takes presses by now
@@ -406,16 +407,14 @@ describe('flows', { concurrency: true }, () => {
     await sleep(300)
     assert.deepEqual(names(), ['shop', 'tool', 'blog'])
     d.put('terminals.json', { terminals: [session('shop', 'idle', 1), ...others, tool('done', '1')] })
-    await d.sees('p0', /^✓ tool$/)
-    assert.deepEqual(names(), ['✓ tool', 'shop', 'blog'])
+    await shows('✓ tool', 'shop', 'blog')
     d.put('terminals.json', { terminals: [session('shop', 'idle', 1), ...others, tool('done', '2')] }) // looked at in Herdr
-    await d.sees('p0', /^shop$/)
-    assert.deepEqual(names(), ['shop', 'blog', 'docs'])
+    await shows('shop', 'blog', 'docs')
     d.tap('p4')
     await d.sees('p2', /^tool$/)
     d.put('terminals.json', { terminals: [...others, tool('done', '2')] }) // five fit on one page
     await d.sees('p4', /^tool$/)
-    assert.deepEqual(names(), ['blog', 'docs', 'wiki'])
+    await shows('blog', 'docs', 'wiki')
   })
 
   test('goes back from the texts to the list and to the own deck, where the sessions key works as before', async t => {
