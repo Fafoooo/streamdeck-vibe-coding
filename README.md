@@ -4,13 +4,15 @@ Elgato Stream Deck plugins for working with AI coding agents. Plain Node modules
 
 | Plugin | What it does |
 |---|---|
-| [`weekly-usage`](weekly-usage/) | **Weekly usage:** one key with the weekly usage of Claude (top) and Codex (below)<br>**Sessions:** one key with the state of all running sessions; answers their questions from the deck<br>**Team:** all open sessions, each with its own creature; sends ready-made texts into any of them<br>**Neue Session:** starts Claude Code in one of your recent projects |
+| [`weekly-usage`](weekly-usage/) | **Weekly usage:** one key with the weekly usage of Claude (top) and Codex (below)<br>**Sessions:** one key with the state of all running sessions; answers their questions from the deck<br>**Team:** all open sessions, each with its own creature; sends ready-made texts into any of them<br>**Neue Session:** starts Claude Code in one of your recent projects<br>**Aufnahme:** records a conversation with Vowen; meanwhile the lower row is Pause, Stopp and the running time |
 
 ![Top: the Sessions key: a question, a login, finished, working and at rest. Below: the answer page for a question and for a multiple choice](weekly-usage/sessions.png)
 
 ![The Team key, its list of sessions and the texts for one of them](weekly-usage/team.png)
 
 ![The key Neue Session, its list of projects and a project that is starting](weekly-usage/start.png)
+
+![The key Aufnahme on your own deck, and the deck during a recording and while it is paused](weekly-usage/record.png)
 
 > [!NOTE]
 > **This is vibe-coded.** AI coding agents wrote the code from my descriptions. It is made for my own desk and used on one setup: a Mac with a Stream Deck Mini. Questions from Codex and the states for a login or an error are so far only tested with sample data. The Sessions and Team keys type into your agents, approvals and “push and merge” included, so have a look at the code before you rely on it.
@@ -20,13 +22,14 @@ Elgato Stream Deck plugins for working with AI coding agents. Plain Node modules
 | You need | For | Notes |
 |---|---|---|
 | Mac with macOS 13 or later | everything | |
-| Stream Deck with app 7.1 or later | everything | the pages for answers, sessions and projects need a Stream Deck Mini (6 keys); the keys themselves should work on other models too |
+| Stream Deck with app 7.1 or later | everything | the pages for answers, sessions, projects and recordings need a Stream Deck Mini (6 keys); the keys themselves should work on other models too |
 | Node.js 20.5.1 or later | installing | only for Elgato's CLI, the plugin itself runs on the Node.js of the Stream Deck app |
 | [Herdr](https://herdr.dev) with its commands `hc` and `herdr-app` | Sessions, Team and Neue Session key | the terminal your agents run in, see below |
-| [Claude Code](https://code.claude.com) and/or [Codex CLI](https://github.com/openai/codex) | all keys | signed in; one of the two is enough |
+| [Claude Code](https://code.claude.com) and/or [Codex CLI](https://github.com/openai/codex) | all keys but Aufnahme | signed in; one of the two is enough |
+| [Vowen](https://vowen.ai) with its command `vowen` | Aufnahme key | takes the notes of your conversations |
 | [claude-hud](https://github.com/jarrodwatts/claude-hud) | Claude's bar on the usage key | status line plugin for Claude Code; install it as its README says, then see [Weekly usage](#weekly-usage) |
 
-`hc`, `herdr-app` and `codex` must be in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, because the Stream Deck app does not know the `PATH` of your shell. With a Node version manager, link `codex` into one of them.
+`hc`, `herdr-app`, `vowen` and `codex` must be in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, because the Stream Deck app does not know the `PATH` of your shell. With a Node version manager, link `codex` into one of them.
 
 ### The terminal
 
@@ -45,6 +48,8 @@ Claude Code / Codex ── run in ──> Herdr (herdr-core)
                                      │  herdr-app: a new session in a project
                                      v
 claude-hud ── usage.json ──────> plugin (Node.js) <── codex app-server: weekly limit
+                                     ^ │
+Vowen <── vowen: start, pause, stop ─┘ │
                                      │  local WebSocket
                                      v
                               Stream Deck app ──> keys
@@ -141,6 +146,20 @@ Starts Claude Code in one of your projects (Stream Deck Mini only; on other devi
 - **Press a project** to start `claude` there. If Herdr has a space with the name of the project, the session gets a new tab in it, otherwise a new space. Then Herdr comes to the front. If it has no window yet, the plugin opens it first.
 
 “nicht gestartet” means that Herdr did not confirm the start. The plugin does not try again by itself, so that you never get two sessions; look into Herdr before you press again.
+
+## Aufnahme
+
+Records a conversation as a meeting note in [Vowen](https://vowen.ai).
+
+- **Press** to start the note. If Vowen does not run, it is started first.
+- **While it records**, a Stream Deck Mini shows Pause (then “Weiter”), “Stopp” and the running time in its lower row. “Stopp” needs a second press within three seconds, so that you do not end a conversation by accident.
+- **The upper row stays** as it is, if keys of this plugin are there: you can answer a question or start a session during the recording and come back to it. Keys of other plugins are empty meanwhile, because a plugin can only change its own keys.
+- **“Zurück”** leads to your own keys. The recording goes on, the key stays red with the running time and opens the page again.
+- A recording that you start, pause or end in Vowen shows up on the deck too.
+
+On other devices the key starts a recording and shows its time; a press during the recording opens Vowen.
+
+The plugin asks Vowen only whether it records and since when. It does not read your notes.
 
 ## Development
 
