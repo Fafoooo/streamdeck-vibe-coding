@@ -4,7 +4,7 @@
   "Name": "Vibe Coding",
   "Version": "1.0.0.0",
   "Author": "Fafoooo",
-  "Description": "Track weekly Claude and Codex usage, answer questions, send ready-made texts to open sessions, and start new ones.",
+  "Description": "Track weekly Claude and Codex usage, answer questions, send ready-made texts to open sessions, start new ones, and record conversations with Vowen.",
   "URL": "https://github.com/Fafoooo/streamdeck-vibe-coding",
   "Category": "Vibe Coding",
   "CategoryIcon": "imgs/icon",
@@ -51,6 +51,15 @@
       "Controllers": ["Keypad"],
       "UserTitleEnabled": false,
       "States": [{ "Image": "imgs/start-key" }]
+    },
+    {
+      "UUID": "com.fafoooo.weekly-usage.record",
+      "Name": "Aufnahme",
+      "Tooltip": "Record a conversation with Vowen.",
+      "Icon": "imgs/record",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/record-key" }]
     },
     {
       "UUID": "com.fafoooo.weekly-usage.page",

@@ -860,7 +860,7 @@ describe('flows', { concurrency: true }, () => {
 
   test('takes no status for the state after a command that was asked for before it ended', async t => {
     const d = await deck(t, [])
-    d.put('behaviour.json', { vowen: { statusDelay: 800 } })
+    d.put('behaviour.json', { vowen: { statusDelay: 1200 } })
     await d.sees('r', /^Aufnahme$/)
     await d.nextStatus()
     d.tap('r') // this status is still under way and knows of no recording

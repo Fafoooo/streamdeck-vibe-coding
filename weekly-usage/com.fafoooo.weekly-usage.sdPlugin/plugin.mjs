@@ -1,6 +1,6 @@
 // Stream Deck entry file.
 // Usage key: snapshot file written by the claude-hud status line, and `codex app-server`.
-// Sessions, Team and Neue Session share the bundled profile.
+// Sessions, Team, Neue Session and Aufnahme share the bundled profile.
 import { execFile, spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -9,7 +9,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual, promisify } from 'node:util'
 import { herdr } from './herdr.mjs'
 import { recentProjects } from './projects.mjs'
-import { justFinished, overview, pageImage, readMenu, sessionsImage } from './sessions.mjs'
+import { recordImage, recordingImage } from './record.mjs'
+import { justFinished, key, overview, pageImage, readMenu, sessionsImage } from './sessions.mjs'
 import { projectsImage, startImage } from './start.mjs'
 import { listImage, listPage, pageOf, readTexts, roster, teamImage, TEXTS, textsImage, textsPage } from './team.mjs'
 import { claudeReading, codexReading, keyImage, newest } from './usage.mjs'
@@ -18,6 +19,7 @@ const USAGE = 'com.fafoooo.weekly-usage.key'
 const SESSIONS = 'com.fafoooo.weekly-usage.sessions'
 const TEAM = 'com.fafoooo.weekly-usage.team'
 const START = 'com.fafoooo.weekly-usage.start'
+const RECORD = 'com.fafoooo.weekly-usage.record'
 const PAGE = 'com.fafoooo.weekly-usage.page'
 const MINI = 1 // device type the bundled answer page is made for
 
@@ -32,14 +34,19 @@ const CLAUDE_EVERY_MS = 1000 // often enough to see the write of every open sess
 const CODEX_EVERY_MS = 5 * 60_000
 const CODEX_TIMEOUT_MS = 20_000
 const SESSIONS_EVERY_MS = 1000
+const RECORD_EVERY_MS = 1000
+const STATUS_TIMEOUT_MS = 5000
+const STOP_TIMEOUT_MS = 10_000
 const FRAME_MS = 125
 const REDRAW_MS = 3000 // time a session gets to show its next screen after an answer
 const SETTLE_MS = 400 // a press this soon after the keys changed was meant for the old ones
 
 const argument = name => process.argv[process.argv.indexOf(name) + 1]
 const devices = new Map(JSON.parse(argument('-info')).devices.map(({ id, type }) => [id, type]))
-const keys = new Map() // context -> { action, device, slot, image it shows }
+const keys = new Map() // context -> { action, device, slot, settings, image it shows }
 const visible = action => [...keys.values()].some(key => key.action === action)
+  || recordPage?.top.some(key => key.action === action)
+const onPage = device => [...keys.values()].some(key => key.action === PAGE && key.device === device)
 
 const socket = new WebSocket(`ws://127.0.0.1:${argument('-port')}`)
 const send = message => socket.send(JSON.stringify(message))
@@ -49,38 +56,37 @@ socket.onmessage = ({ data }) => {
   const { event, action, context, device, deviceInfo, payload } = JSON.parse(data)
   if (event === 'deviceDidConnect') devices.set(device, deviceInfo.type)
   if (event === 'willDisappear') {
-    keys.delete(context)
-    if (action === PAGE && page.list?.device === device
-      && ![...keys.values()].some(key => key.action === PAGE && key.device === device)) page = { kind: 'answer' }
+    if (keys.delete(context) && action === PAGE && !onPage(device)) {
+      if (recordPage?.device === device) recordPage = null
+      if (page.list?.device === device || page.device === device) page = { kind: 'answer' }
+    }
   }
   if (event === 'willAppear') {
     const { column, row } = payload.coordinates ?? {}
-    keys.set(context, { action, device, slot: row * 3 + column })
+    keys.set(context, { action, device, slot: row * 3 + column, settings: payload.settings })
     if (action === PAGE) {
-      if (page.list) page.since = Date.now()
+      if (page.list || page.device === device) page.since = Date.now()
       else if (ask) ask.since = Date.now()
     }
     if (action === TEAM && !payload.settings?.texts?.trim()) {
       send({ event: 'setSettings', context, payload: { texts: TEXTS } })
     }
   }
+  const shown = keys.get(context)
+  if ((event === 'keyDown' || event === 'didReceiveSettings') && shown && payload.settings) shown.settings = payload.settings
   if (event !== 'willAppear' && event !== 'keyDown') return
-  if (action === USAGE) {
-    drawUsage()
-    refreshClaude()
-    refreshCodex()
-  } else {
-    if (event === 'keyDown' && action === SESSIONS) openPage(device)
-    if (event === 'keyDown' && action === TEAM) openTeam(context, device, payload.settings?.texts)
-    if (event === 'keyDown' && action === START) openProjects(context, device)
-    if (event === 'keyDown' && action === PAGE) pressPage(keys.get(context)?.slot, device)
+  if (action === USAGE) refreshUsage()
+  else {
+    if (event === 'keyDown' && shown) pressKey(context, shown)
     drawSessions()
-    refreshSessions()
+    if (action === RECORD) refreshRecording()
+    else refreshSessions()
   }
 }
 setInterval(refreshClaude, CLAUDE_EVERY_MS)
 setInterval(refreshCodex, CODEX_EVERY_MS)
 setInterval(refreshSessions, SESSIONS_EVERY_MS)
+setInterval(refreshRecording, RECORD_EVERY_MS)
 setInterval(() => {
   frame++
   drawSessionKey()
@@ -89,7 +95,9 @@ setInterval(() => {
 
 function draw(action, svg) {
   for (const [context, key] of keys) {
-    if (key.action !== action) continue
+    const shown = page.kind === 'record' && key.device === page.device && key.action === PAGE
+      ? page.top[key.slot]?.action ?? PAGE : key.action
+    if (shown !== action) continue
     const image = `data:image/svg+xml,${encodeURIComponent(svg(key.slot))}`
     if (key.image === image) continue
     send({ event: 'setImage', context, payload: { image, target: 0 } })
@@ -106,6 +114,7 @@ const worn = new Map()
 const sending = new Map() // address -> the send under way, also after its page is left
 let ask = null // The question selected by the Sessions key.
 let page = { kind: 'answer' }
+let recordPage = null // The recording page to come back to from the other pages.
 let starting = null
 let frame = 0
 let looking
@@ -114,6 +123,7 @@ let answering = false
 function drawSessions() {
   drawSessionKey()
   drawPages()
+  if (page.kind === 'record') drawUsage()
 }
 
 function drawSessionKey() {
@@ -126,6 +136,14 @@ function drawPages() {
   const step = Math.floor(frame / 2)
   draw(START, () => startImage(step))
   if (view !== undefined) draw(TEAM, () => teamImage(crew, step))
+  const now = Date.now()
+  draw(RECORD, () => recordImage(recordStarting === 'busy' ? null : note, recordStarting, step, now))
+  if (page.kind === 'record') {
+    const armed = now < page.armedUntil
+    const stopping = noteCommand === 'stop'
+    draw(PAGE, slot => slot < 3 ? key({ back: '#000' }, '') : recordingImage(slot, note, { armed, stopping }, step, now))
+    return
+  }
   if (page.kind === 'projects') {
     const contents = pageOf(page.list.projects, page.list.index)
     draw(PAGE, slot => projectsImage(slot, contents, starting, step))
@@ -159,14 +177,14 @@ async function pollSessions() {
     view = overview(terminals)
     crew = roster(terminals, worn)
     if (page.kind === 'texts' && !memberOf(page)) showList(page.list)
-    if (page.kind === 'answer') await refreshAsk(page)
+    if (page.kind === 'answer' || page.kind === 'record') await refreshAsk(page)
   } catch (error) {
     console.error('Herdr:', error.message)
     view = crew = ask = null
     if (page.list && page.kind !== 'projects') closePage(page.list.device)
   }
   drawSessions()
-  if (!view || ask || page.list) return
+  if (!view || ask || page.list || page.kind === 'record') return
   const pages = [...keys.values()].filter(key => key.action === PAGE)
   for (const device of new Set(pages.map(key => key.device))) closePage(device)
 }
@@ -203,33 +221,38 @@ const identity = ask => ask && [ask.session.address, ask.session.status, ask.ses
 
 function openPage(device) {
   if (ask && devices.get(device) === MINI) {
-    if (page.list) page = { kind: 'answer' }
-    switchTo(device, { profile: 'answers' })
+    if (page.kind === 'record') page = { kind: 'answer', device, since: Date.now() }
+    else if (page.list) page = { kind: 'answer' }
+    switchToAnswers(device)
   } else openHerdr()
 }
 
-async function openTeam(context, device, texts) {
+async function openTeam(context, device, texts, current) {
   if (devices.get(device) !== MINI) return openHerdr()
   await refreshSessions()
-  if (!keys.has(context)) return // the profile has changed meanwhile
+  if (!keys.has(context) || (current && current !== page)) return
   if (!crew?.length) return openHerdr()
   showList({ device, texts: readTexts(texts) })
-  switchTo(device, { profile: 'answers' })
+  switchToAnswers(device)
 }
 
-async function openProjects(context, device) {
+async function openProjects(context, device, current) {
   if (devices.get(device) !== MINI) return openHerdr()
   const projects = await recentProjects(homedir())
-  if (!keys.has(context)) return
+  if (!keys.has(context) || (current && current !== page)) return
   if (!projects.length) return openHerdr()
   const active = projects.findIndex(project => project.folder === starting?.project.folder)
   const index = Math.floor(Math.max(0, active) / 3)
   page = { kind: 'projects', list: { device, projects, index }, since: Date.now() }
-  switchTo(device, { profile: 'answers' })
+  switchToAnswers(device)
 }
 
 function closePage(device) {
-  if (page.list?.device === device) page = { kind: 'answer' }
+  if (recordPage?.device === device) {
+    if (page.kind !== 'record' && note) return showRecording()
+    recordPage = null
+  }
+  if (page.list?.device === device || page.device === device) page = { kind: 'answer' }
   // The old contexts are still registered until Stream Deck reports the profile change.
   for (const [context, key] of keys) {
     if (key.action === PAGE && key.device === device) keys.delete(context)
@@ -237,12 +260,27 @@ function closePage(device) {
   switchTo(device, {})
 }
 
+function switchToAnswers(device) {
+  if (!onPage(device)) switchTo(device, { profile: 'answers' })
+}
+
 const switchTo = (device, payload) =>
   send({ event: 'switchToProfile', context: argument('-pluginUUID'), device, payload })
 
 const openHerdr = () => spawn('open', ['-b', 'dev.herdr.app'], { stdio: 'ignore' }).on('error', console.error)
 
-function pressPage(slot, device) {
+function pressKey(context, key, current) {
+  const { action, device, slot, settings } = key
+  if (action === SESSIONS) openPage(device)
+  if (action === TEAM) openTeam(context, device, settings?.texts, current)
+  if (action === START) openProjects(context, device, current)
+  if (action === USAGE) refreshUsage()
+  if (action === RECORD) pressRecord(context, key)
+  if (action === PAGE) pressPage(context, slot, device)
+}
+
+function pressPage(context, slot, device) {
+  if (page.kind === 'record' && page.device === device) return pressRecording(context, slot, device)
   if (slot === 5) {
     if (page.list && page.kind !== 'list' && page.kind !== 'projects') return showList(page.list, page.list.index)
     return closePage(device)
@@ -250,7 +288,7 @@ function pressPage(slot, device) {
   if (page.kind === 'projects') return pressProject(slot)
   if (page.kind === 'list') return pressList(slot)
   if (page.kind === 'texts') return pressTexts(slot)
-  if (page.list && settling(page)) return
+  if ((page.list || page.device === device) && settling(page)) return
   const shown = page.list ? page.ask : ask
   const { menu } = shown ?? {}
   if (slot === 4 && !menu?.submit) return openHerdr()
@@ -411,10 +449,129 @@ async function answer(shown, presses) {
   refreshSessions()
 }
 
+// --- Aufnahme key ------------------------------------------------------------------------------
+
+let note = null
+let noteCommand = null
+let checkingNote
+let recordStarting = null
+let recordFailure
+
+const vowen = (args, timeout) => run('vowen', args, { env, timeout })
+
+async function readRecording() {
+  try {
+    const { stdout } = await vowen(['status', '--json', '--no-launch'], STATUS_TIMEOUT_MS)
+    return JSON.parse(stdout).notesSession ?? null
+  } catch {
+    return null
+  }
+}
+
+function checkRecording(fresh = false) {
+  if (!fresh && checkingNote) return checkingNote
+  const check = readRecording().then(next => {
+    if (checkingNote !== check) return
+    checkingNote = null
+    note = next
+    if (!note && recordPage) {
+      if (page.kind === 'record') closePage(recordPage.device)
+      else recordPage = null
+    }
+    drawPages()
+  })
+  checkingNote = check
+  return check
+}
+
+function refreshRecording() {
+  if (recordPage || visible(RECORD) || noteCommand === 'stop') return checkRecording()
+}
+
+async function changeNote(command) {
+  noteCommand = command
+  const end = Date.now() + STOP_TIMEOUT_MS
+  const error = await vowen(['notes', command], command === 'start' ? 60_000 : STOP_TIMEOUT_MS)
+    .then(() => null, error => error)
+  if (error) console.error('Vowen:', error.message)
+  // A poll that was sent before the command finished cannot tell us its result.
+  await checkRecording(true)
+  if (command === 'stop' && !error) {
+    while (note && Date.now() < end) await sleep(100)
+  }
+  noteCommand = null
+  return error
+}
+
+async function pressRecord(context, key) {
+  if (noteCommand === 'start') return
+  await checkRecording()
+  if (noteCommand === 'start' || keys.get(context) !== key) return
+  const { device } = key
+  if (note) {
+    if (devices.get(device) === MINI) openRecording(device)
+    else spawn('open', ['-b', 'com.vowen.app'], { stdio: 'ignore', env }).on('error', console.error)
+    return
+  }
+  if (noteCommand) return
+  clearTimeout(recordFailure)
+  recordStarting = 'busy'
+  drawPages()
+  const error = await changeNote('start')
+  recordStarting = null
+  if (note) {
+    if (devices.get(device) === MINI && keys.get(context) === key) openRecording(device)
+  } else {
+    if (!error) console.error('Vowen: no recording after start')
+    recordStarting = 'failed'
+    recordFailure = setTimeout(() => { recordStarting = null }, 2000)
+  }
+  drawPages()
+}
+
+function openRecording(device) {
+  if (recordPage?.device === device) return
+  const top = []
+  for (const key of keys.values()) {
+    if (key.device === device && key.action !== PAGE && key.slot < 3) top[key.slot] = key
+  }
+  recordPage = { device, top }
+  showRecording()
+  switchToAnswers(device)
+}
+
+function showRecording() {
+  page = { kind: 'record', ...recordPage, since: Date.now(), armedUntil: 0 }
+  drawSessions()
+}
+
+function pressRecording(context, slot, device) {
+  const armed = Date.now() < page.armedUntil
+  page.armedUntil = 0
+  if (slot === 5 || page.top[slot]?.action === RECORD) return closePage(device)
+  if (slot < 3) {
+    const key = page.top[slot]
+    if (key) pressKey(context, key, page)
+    return
+  }
+  if (noteCommand || (settling(page) && !(slot === 4 && armed))) return
+  if (slot === 3) changeNote(note.paused ? 'resume' : 'pause')
+  if (slot === 4) {
+    if (armed) changeNote('stop')
+    else page.armedUntil = Date.now() + 3000
+  }
+}
+
 // --- Usage key ---------------------------------------------------------------------------------
 
 const usage = { claude: null, codex: null }
 const drawUsage = () => draw(USAGE, () => keyImage(usage, Date.now()))
+
+function refreshUsage() {
+  drawUsage()
+  refreshClaude()
+  refreshCodex()
+}
 
 async function refreshClaude() {
   if (!visible(USAGE)) return
